@@ -1131,6 +1131,8 @@ Re-render with new data
 
 #### 3.5.3 Authentication Flow
 
+Users MAY browse the dashboard with the read-only Viewer role without authenticating when anonymous viewer mode is enabled (`anonymous_viewer = true`, SR-001); the flow below starts when the user signs in or triggers a privileged action.
+
 ```text
 1. User navigates to /login
 2. Login page presents OIDC login (or demo login)
@@ -1154,12 +1156,14 @@ Re-render with new data
 Until IdP group-to-role provisioning is configured, step 7 above uses a bootstrap claim-to-role mapping:
 
 ```text
-authenticated + MFA claim  ->  Admin
-authenticated, no MFA      ->  Viewer (read-only fallback, SR-002)
-Operator                   ->  reserved; no bootstrap mapping assigns it
+authenticated + MFA claim                ->  Admin
+authenticated, no MFA                    ->  Viewer (read-only fallback, SR-002)
+unauthenticated (anonymous_viewer=true)  ->  Viewer (read-only, SR-001)
+Operator                                 ->  reserved; no bootstrap mapping assigns it
 ```
 
 * **MFA is verified at login, not deferred.** The backend MUST check the MFA claim (e.g., `amr`, `acr`, or a configurable custom claim) in the ID token before granting Admin (SR-002). A user whose token lacks the claim is not rejected: the session is granted the lowest applicable role (Viewer), preserving read-only access until the user re-authenticates with MFA. Role upgrade always requires a fresh IdP authentication; tokens are never upgraded in-session.
+* **Anonymous viewer access is configuration-gated.** `anonymous_viewer = true | false` (default: `true` for internal deployments). When enabled, any request that reaches the backend is granted the read-only Viewer role without a session -- network reachability is the trust boundary. Deployments exposed beyond a trusted network MUST set `anonymous_viewer = false`, which restores authentication on every request. Privileged (Operator/Admin) capabilities always require an authenticated session regardless of this setting (SR-001).
 * **Company users are Admin by default.** Any user who completes the OIDC flow against the configured corporate IdP realm with MFA receives Admin. No per-user role administration is required during bootstrap.
 * **The mapping is configuration-gated.** `role_mapping = "bootstrap" | "groups"` (default: `bootstrap`), so the later switch to IdP group-based assignment is a configuration change, not a code change.
 * **Bootstrap mode is time-boxed.** It MUST be replaced by group-based mapping before exposure beyond the corporate realm, and the threat model MUST record the admin-by-default posture as an accepted, time-boxed risk.
@@ -1169,6 +1173,7 @@ Operator                   ->  reserved; no bootstrap mapping assigns it
 **Trace:** SRS SR-001, SR-002, SR-003
 
 <!-- CHANGED: Added bootstrap OIDC role mapping to 3.5.3 -- Admin by default for MFA-authenticated company users, Viewer fallback when the MFA claim is missing, Operator deferred, mapping gated by configuration -->
+<!-- CHANGED: Added anonymous viewer mode to 3.5.3 -- unauthenticated requests receive the read-only Viewer role when anonymous_viewer is enabled; the strict SR-001 posture applies when it is disabled -->
 
 **Cockpit Authentication Flow (Alternative):**
 
@@ -1521,6 +1526,7 @@ Maximum 5 parallel concurrent log fetches to the Verifier API, enforced via Toki
 | Concern | Design Element | SRS Trace |
 |---------|---------------|-----------|
 | Authentication | OIDC flow with IdP, short-lived JWT (15 min) | SR-001, SR-010 |
+| Anonymous viewer | `anonymous_viewer` config gate; unauthenticated requests confined to read-only Viewer; MUST be disabled for deployments exposed beyond a trusted network | SR-001 |
 | MFA | Required for Admin role via IdP policy; missing MFA claim at login demotes to Viewer (bootstrap role mapping, 3.5.3) | SR-002 |
 | Authorization (backend) | RBAC middleware checks `Role` in JWT claims | SR-003 |
 | Authorization (frontend) | `canWrite()` / `isAdmin()` conditionally render controls | SR-003, SR-021 |
@@ -1651,7 +1657,7 @@ Maximum 5 parallel concurrent log fetches to the Verifier API, enforced via Toki
 
 | SRS Req | SDD Section | Design Element |
 |---------|-------------|----------------|
-| SR-001 | 3.5.3 | OIDC authentication flow |
+| SR-001 | 3.5.3 | OIDC authentication flow; config-gated anonymous Viewer access |
 | SR-002 | 3.5.3, 5.1 | MFA claim verified before Admin is granted; Viewer fallback via bootstrap role mapping |
 | SR-003 | 3.6.2, 5.1 | Three-tier RBAC: Viewer, Operator, Admin |
 | SR-004 | 3.1.2 | mTLS with rustls for Keylime APIs |
