@@ -119,7 +119,7 @@ The System transforms Keylime from a CLI-driven security tool into a visual oper
 | FR-083 | Copy-to-clipboard button in Raw Data source selector toolbar | MUST | Agent Detail - Raw Data |
 | FR-084 | Fleet Overview KPI card drill-down navigation | SHOULD | Dashboard - Key Performance Indicators |
 | FR-085 | Alert Center distribution pie charts (by severity, type, state) | MUST | Revocation - Alert Workflow |
-| FR-086 | Integrations topology view with SSH connect | SHOULD | Integration Status - Backend Connectivity |
+| FR-086 | Integrations topology view with SSH connect (Production mode only) | SHOULD | Integration Status - Backend Connectivity |
 | FR-087 | Background attestation observation recording independent of frontend | MUST | Attestation Analytics - Overview Dashboard |
 | FR-088 | Cockpit plugin manifest and sidebar registration | MUST | Cockpit Plugin - Deployment Model |
 | FR-089 | REST communication via cockpit.http() bridge proxy | MUST | Cockpit Plugin - Communication |
@@ -2736,9 +2736,11 @@ Feature: Alert Center Distribution Pie Charts
 
 ### FR-086: Integrations Topology View with SSH Connect
 
-**Description:** The System SHOULD provide a Graphic Mode (Topology View) on the Integrations page as the default layout. The user MUST be able to toggle between "List View" and "Topology View" via a button on the Integrations page. In Topology View, each monitored service node (Registrar, Verifier, Webtool Backend) MUST be rendered as a visual icon representing its role. Node color MUST reflect health status: green for UP, red for DOWN, and yellow for HIGH LOAD — consistent with the health indicators defined in FR-057. The topology view MUST reuse the same health-check query cache (TanStack Query) as the list view and FR-081, without issuing additional network requests. Each node MUST display its configured endpoint address. In Topology View, each node MUST offer an "SSH Connect" action that initiates an SSH session to the node's configured endpoint address (e.g., via `ssh://` URI scheme). The SSH Connect action MUST be available only to users with the Operator or Admin role (SR-003); for users with the Viewer role, the SSH action MUST NOT be rendered. The user's selected view mode (List or Topology) SHOULD persist across sessions via localStorage. All icons and visual assets MUST be self-contained (no external CDN or runtime internet access).
+<!-- CHANGED: SSH Connect action is now conditional on the active environment mode (FR-074); it MUST NOT be rendered in Mock mode because mock endpoints are not real hosts reachable via SSH -->
 
-**Trace:** Integration Status - Backend Connectivity; FR-057, FR-077, FR-081, SR-003
+**Description:** The System SHOULD provide a Graphic Mode (Topology View) on the Integrations page as the default layout. The user MUST be able to toggle between "List View" and "Topology View" via a button on the Integrations page. In Topology View, each monitored service node (Registrar, Verifier, Webtool Backend) MUST be rendered as a visual icon representing its role. Node color MUST reflect health status: green for UP, red for DOWN, and yellow for HIGH LOAD — consistent with the health indicators defined in FR-057. The topology view MUST reuse the same health-check query cache (TanStack Query) as the list view and FR-081, without issuing additional network requests. Each node MUST display its configured endpoint address. In Topology View, each node MUST offer an "SSH Connect" action that initiates an SSH session to the node's configured endpoint address (e.g., via `ssh://` URI scheme). The SSH Connect action MUST be rendered only when the active environment mode detected per FR-074 is "Production"; when the active environment mode is "Mock", the SSH Connect action MUST NOT be rendered on any node, because mock endpoints do not represent real SSH-reachable hosts. The SSH Connect action MUST be available only to users with the Operator or Admin role (SR-003); for users with the Viewer role, the SSH action MUST NOT be rendered. The user's selected view mode (List or Topology) SHOULD persist across sessions via localStorage. All icons and visual assets MUST be self-contained (no external CDN or runtime internet access).
+
+**Trace:** Integration Status - Backend Connectivity; FR-057, FR-074, FR-077, FR-081, SR-003
 
 ```gherkin
 Feature: Integrations Topology View
@@ -2775,18 +2777,27 @@ Feature: Integrations Topology View
 
   Scenario: SSH Connect available for Operator role
     Given the user has the Operator role
+    And the active environment mode is "Production"
     And the user is viewing the Topology View
     When the user clicks the "SSH Connect" action on the Verifier node
     Then the System MUST initiate an SSH session to the Verifier's configured endpoint address
 
   Scenario: SSH Connect available for Admin role
     Given the user has the Admin role
+    And the active environment mode is "Production"
     And the user is viewing the Topology View
     When the user clicks the "SSH Connect" action on the Registrar node
     Then the System MUST initiate an SSH session to the Registrar's configured endpoint address
 
+  Scenario: SSH Connect not rendered in Mock mode
+    Given the active environment mode is "Mock"
+    And the user has the Admin role
+    When the user is viewing the Topology View
+    Then the "SSH Connect" action MUST NOT be rendered on any node
+
   Scenario: SSH Connect not rendered for Viewer role
     Given the user has the Viewer role
+    And the active environment mode is "Production"
     When the user is viewing the Topology View
     Then the "SSH Connect" action MUST NOT be rendered on any node
 
