@@ -167,7 +167,7 @@ The System transforms Keylime from a CLI-driven security tool into a visual oper
 
 | Req ID | Description | RFC Level | Traceability Source |
 |--------|-------------|-----------|---------------------|
-| SR-001 | OIDC/SAML identity provider authentication | MUST | Dashboard Authentication - User Identity |
+| SR-001 | OIDC/SAML authentication for privileged operations; config-gated anonymous Viewer | MUST | Dashboard Authentication - User Identity |
 | SR-002 | MFA mandatory for Admin role | MUST | Dashboard Authentication - User Identity |
 | SR-003 | Three-tier RBAC (Viewer, Operator, Admin) | MUST | Dashboard RBAC - Role Definitions |
 | SR-004 | mTLS for all Keylime API communication | MUST | Threat Model - Trust Boundaries |
@@ -3806,31 +3806,50 @@ Feature: cockpit-bridge as Mandatory Proxy
 
 ### SR-001: OIDC/SAML Authentication
 
-**Description:** The System MUST authenticate all users via an external OIDC or SAML identity provider. No local username/password authentication MUST be supported. The System MUST support multiple IdP configurations for federated environments.
+**Description:** The System MUST authenticate all users who perform privileged operations (Operator or Admin capabilities) via an external OIDC or SAML identity provider. No local username/password authentication MUST be supported. The System MUST support multiple IdP configurations for federated environments. The System MUST support an anonymous viewer mode controlled by the `anonymous_viewer` setting: when enabled, unauthenticated users are granted the read-only Viewer role; when disabled, the System MUST authenticate all users. Privileged operations MUST require authentication regardless of this setting.
 
 **Trace:** Dashboard Authentication - User Identity
 
 ```gherkin
 Feature: OIDC/SAML Authentication
 
-  Scenario: Authenticate via OIDC provider
-    Given the dashboard is configured with an OIDC identity provider
+  Scenario: Unauthenticated browsing with anonymous viewer mode enabled
+    Given the dashboard has anonymous viewer mode enabled
+    When a user navigates to the dashboard without a session
+    Then the System MUST grant the user the read-only Viewer role
+    And the System MUST NOT redirect the user to the identity provider
+
+  Scenario: Privileged action requires authentication
+    Given the dashboard has anonymous viewer mode enabled
+    When an unauthenticated user attempts an Operator or Admin capability
+    Then the System MUST return HTTP 401 Unauthorized
+    And the frontend MUST offer the OIDC login flow
+
+  Scenario: Anonymous viewer mode disabled
+    Given the dashboard has anonymous viewer mode disabled
     When a user navigates to the dashboard without a session
     Then the System MUST redirect the user to the OIDC provider login page
-    And upon successful authentication, the user MUST be redirected back with a valid session
+    And no unauthenticated access to the dashboard MUST be permitted
+
+  Scenario: Authenticate via OIDC provider
+    Given the dashboard is configured with an OIDC identity provider
+    When a user initiates login and completes authentication at the provider
+    Then the user MUST be redirected back to the dashboard with a valid session
 
   Scenario: OIDC provider unreachable
     Given the OIDC identity provider is unreachable
     When a user attempts to log in
     Then the System MUST display an error "Authentication service unavailable"
-    And no unauthenticated access to the dashboard MUST be permitted
+    And no privileged access to the dashboard MUST be permitted
 
   Scenario: Session token expired
     Given the user's session token has expired
-    When the user attempts any dashboard action
+    When the user attempts a privileged dashboard action
     Then the System MUST redirect the user to re-authenticate via the IdP
     And the user MUST be returned to their original page after re-authentication
 ```
+
+<!-- CHANGED: SR-001 amended to add config-gated anonymous viewer mode -- authentication is mandatory for privileged operations and whenever anonymous viewer mode is disabled; unauthenticated access is confined to the read-only Viewer role -->
 
 > **Cockpit Deployment Note:** In Cockpit deployments, PAM-based system login replaces OIDC/SAML authentication. The OIDC flow described above MUST NOT be used when the plugin runs inside Cockpit. Authentication is handled by Cockpit's PAM login screen before the plugin loads. See SR-030, FR-092.
 
@@ -4494,7 +4513,7 @@ Feature: PAM Authentication in Cockpit Mode
 
 As defined in the source presentation, the implementation follows three phases:
 
-**Phase 1 — Secure Foundation:** Agent fleet list, agent state monitoring, OIDC/SAML authentication, three-tier RBAC, tamper-evident audit log, mTLS to Keylime APIs. *Exit criteria: all API access authenticated, RBAC enforced on every endpoint, audit log captures all actions, mTLS key never on disk in cleartext, threat model reviewed, penetration test passed.*
+**Phase 1 — Secure Foundation:** Agent fleet list, agent state monitoring, OIDC/SAML authentication, three-tier RBAC, tamper-evident audit log, mTLS to Keylime APIs. *Exit criteria: all privileged API access authenticated, anonymous access (when enabled) confined to read-only Viewer capabilities (SR-001), RBAC enforced on every endpoint, audit log captures all actions, mTLS key never on disk in cleartext, threat model reviewed, penetration test passed.*
 
 **Phase 2 — Operations:** Attestation analytics, policy management UI, certificate monitoring, alert notifications, push mode (v3 API) support, SIEM integration, WebSocket updates, SSRF-validated webhooks, Prometheus metrics endpoint.
 
@@ -4541,8 +4560,12 @@ The design details that realize these requirements -- including component decomp
 | IR-021: Cockpit Context View | 3.1.3 | Context View |
 | IR-022: Cockpit Plugin Composition | 3.2.4 | Composition View |
 | IR-023: Cockpit Bridge Interface Contracts | 3.4.6 | Interface View |
+| IR-024: Bootstrap OIDC Role Mapping | 3.5.3 | Interaction View |
+| IR-025: Anonymous Viewer Access | 3.5.3 | Interaction View |
 
 <!-- CHANGED: Added IR-020 for background attestation recording -->
 <!-- CHANGED: Added IR-021 through IR-023 for Cockpit plugin deployment model -->
+<!-- CHANGED: Added IR-024 for bootstrap OIDC role mapping (Admin by default with MFA, Viewer fallback, Operator deferred) -->
+<!-- CHANGED: Added IR-025 for config-gated anonymous viewer access (unauthenticated requests receive read-only Viewer) -->
 
 The SDD also includes a full SRS traceability matrix (Section 6) mapping every implemented requirement to its corresponding design element.
