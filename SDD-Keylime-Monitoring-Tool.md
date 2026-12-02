@@ -283,7 +283,7 @@ keylime-webtool-frontend/src/
     +-- Alerts/                Alert dashboard (FR-047..FR-049)
     +-- Performance/           System metrics (FR-064..FR-068)
     +-- AuditLog/              Audit trail with hash verification (FR-042)
-    +-- Integrations/          Backend + core services status with 1s polling (FR-057, FR-077)
+    +-- Integrations/          Backend + core services status with 1s polling (FR-057, FR-077); Topology/List view toggle with SSH Connect gated by RBAC role and Production mode (FR-086)
     +-- Settings/              Connection URLs, mTLS certs, mock/prod toggle (FR-072..FR-074)
     +-- Login/                 Authentication entry point (SR-001)
 ```
@@ -1626,6 +1626,7 @@ Maximum 5 parallel concurrent log fetches to the Verifier API, enforced via Toki
 | FR-083 | 3.4.3 | Raw Data tab: compact copy icon button to the right of source selector group; Clipboard API with 2s checkmark feedback |
 | FR-084 | 3.2.2 | `KpiCard.tsx`: optional `linkTo` prop wraps card in React Router `<Link>`; Dashboard page maps each KPI to its target route (e.g., Failed Agents → `/agents?state=failed,invalid_quote,tenant_failed`) |
 | FR-085 | 3.2.2 | `Alerts.tsx`: three Recharts donut `PieChart` components below alert table — By Severity, By Type, By State; clickable segments navigate to `/alerts?{dimension}={value}` with filter pre-applied; color maps match Dashboard alert chart (FR-047) |
+| FR-086 | 3.2.2 | `Integrations.tsx`: Topology/List view toggle with localStorage persistence, node health icons reusing FR-081 query cache; SSH Connect action (`ssh://` URI) rendered only for Operator/Admin (SR-003) AND when active environment mode is Production (FR-074) |
 | FR-087 | 3.5.4, 3.8.1 | Background `tokio::spawn` observation task, `record_agent_observations()` reuse, dedup tracker, configurable interval |
 | FR-088 | 3.1.3, 3.2.4 | Cockpit plugin manifest.json, sidebar registration, Cockpit context view |
 | FR-089 | 3.1.3, 3.4.6 | cockpit.http() REST proxy through cockpit-bridge |
