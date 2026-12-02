@@ -1149,6 +1149,27 @@ Re-render with new data
 
 **Trace:** SRS SR-001, SR-002, SR-010, SR-011
 
+**OIDC Role Mapping (Bootstrap):**
+
+Until IdP group-to-role provisioning is configured, step 7 above uses a bootstrap claim-to-role mapping:
+
+```text
+authenticated + MFA claim  ->  Admin
+authenticated, no MFA      ->  Viewer (read-only fallback, SR-002)
+Operator                   ->  reserved; no bootstrap mapping assigns it
+```
+
+* **MFA is verified at login, not deferred.** The backend MUST check the MFA claim (e.g., `amr`, `acr`, or a configurable custom claim) in the ID token before granting Admin (SR-002). A user whose token lacks the claim is not rejected: the session is granted the lowest applicable role (Viewer), preserving read-only access until the user re-authenticates with MFA. Role upgrade always requires a fresh IdP authentication; tokens are never upgraded in-session.
+* **Company users are Admin by default.** Any user who completes the OIDC flow against the configured corporate IdP realm with MFA receives Admin. No per-user role administration is required during bootstrap.
+* **The mapping is configuration-gated.** `role_mapping = "bootstrap" | "groups"` (default: `bootstrap`), so the later switch to IdP group-based assignment is a configuration change, not a code change.
+* **Bootstrap mode is time-boxed.** It MUST be replaced by group-based mapping before exposure beyond the corporate realm, and the threat model MUST record the admin-by-default posture as an accepted, time-boxed risk.
+* **Operator remains in the RBAC model** (SR-003, section 3.6.2) and in code; only its assignment is deferred.
+* **Audit actor.** With sessions in place, the audit log records the authenticated identity (`sub` / email claim) as the actor of every mutating action.
+
+**Trace:** SRS SR-001, SR-002, SR-003
+
+<!-- CHANGED: Added bootstrap OIDC role mapping to 3.5.3 -- Admin by default for MFA-authenticated company users, Viewer fallback when the MFA claim is missing, Operator deferred, mapping gated by configuration -->
+
 **Cockpit Authentication Flow (Alternative):**
 
 ```text
@@ -1500,7 +1521,7 @@ Maximum 5 parallel concurrent log fetches to the Verifier API, enforced via Toki
 | Concern | Design Element | SRS Trace |
 |---------|---------------|-----------|
 | Authentication | OIDC flow with IdP, short-lived JWT (15 min) | SR-001, SR-010 |
-| MFA | Required for Admin role via IdP policy | SR-002 |
+| MFA | Required for Admin role via IdP policy; missing MFA claim at login demotes to Viewer (bootstrap role mapping, 3.5.3) | SR-002 |
 | Authorization (backend) | RBAC middleware checks `Role` in JWT claims | SR-003 |
 | Authorization (frontend) | `canWrite()` / `isAdmin()` conditionally render controls | SR-003, SR-021 |
 | Transport: Browser-API | TLS 1.3 minimum | SR-008 |
@@ -1631,6 +1652,7 @@ Maximum 5 parallel concurrent log fetches to the Verifier API, enforced via Toki
 | SRS Req | SDD Section | Design Element |
 |---------|-------------|----------------|
 | SR-001 | 3.5.3 | OIDC authentication flow |
+| SR-002 | 3.5.3, 5.1 | MFA claim verified before Admin is granted; Viewer fallback via bootstrap role mapping |
 | SR-003 | 3.6.2, 5.1 | Three-tier RBAC: Viewer, Operator, Admin |
 | SR-004 | 3.1.2 | mTLS with rustls for Keylime APIs |
 | SR-005 | 3.8.1 | `MtlsConfig.key`: HSM/Vault URI |

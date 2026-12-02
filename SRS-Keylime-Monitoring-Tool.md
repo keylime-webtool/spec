@@ -4541,8 +4541,10 @@ The design details that realize these requirements -- including component decomp
 | IR-021: Cockpit Context View | 3.1.3 | Context View |
 | IR-022: Cockpit Plugin Composition | 3.2.4 | Composition View |
 | IR-023: Cockpit Bridge Interface Contracts | 3.4.6 | Interface View |
+| IR-024: Bootstrap OIDC Role Mapping | 3.5.3 | Interaction View |
 
 <!-- CHANGED: Added IR-020 for background attestation recording -->
 <!-- CHANGED: Added IR-021 through IR-023 for Cockpit plugin deployment model -->
+<!-- CHANGED: Added IR-024 for bootstrap OIDC role mapping (Admin by default with MFA, Viewer fallback, Operator deferred) -->
 
 The SDD also includes a full SRS traceability matrix (Section 6) mapping every implemented requirement to its corresponding design element.
