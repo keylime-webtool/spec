@@ -7,7 +7,7 @@ Formal requirements and design documents for the
 
 | Document | Description |
 |----------|-------------|
-| [SRS-Keylime-Monitoring-Tool.md](SRS-Keylime-Monitoring-Tool.md) | Software Requirements Specification — 93 functional, 28 non-functional, and 30 security requirements with Gherkin acceptance criteria. Section 7 cross-references the companion SDD, where implementation refinements (IR-001–IR-023) that emerged during development are documented. |
+| [SRS-Keylime-Monitoring-Tool.md](SRS-Keylime-Monitoring-Tool.md) | Software Requirements Specification — 99 functional, 29 non-functional, and 31 security requirements with Gherkin acceptance criteria. Section 7 cross-references the companion SDD, where implementation refinements (IR-001–IR-023) that emerged during development are documented. |
 | [SDD-Keylime-Monitoring-Tool.md](SDD-Keylime-Monitoring-Tool.md) | Software Design Description (IEEE 1016-2009) — architecture, component decomposition, data models, API contracts, interaction patterns, state machines, and deployment topology. |
 
 ## Methodology

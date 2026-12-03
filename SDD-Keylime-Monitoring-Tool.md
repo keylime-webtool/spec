@@ -194,7 +194,7 @@ keylime-webtool-backend/src/
 |       +-- alerts.rs          Alert lifecycle (FR-047..FR-049)
 |       +-- audit.rs           Audit log queries (FR-042..FR-044)
 |       +-- compliance.rs      Compliance reporting (FR-059..FR-060)
-|       +-- integrations.rs    Backend connectivity with probes (FR-057..FR-058, FR-077)
+|       +-- integrations.rs    Backend connectivity with probes (FR-057..FR-058, FR-077, FR-097)
 |       +-- performance.rs     System metrics (FR-064..FR-068)
 |       +-- settings.rs        Runtime URL and mTLS config (FR-072..FR-074)
 |       +-- auth.rs            Authentication endpoints (SR-001)
@@ -206,6 +206,8 @@ keylime-webtool-backend/src/
 |   +-- oidc.rs                OIDC client configuration (SR-001)
 |   +-- rbac.rs                Role and permission model (SR-003)
 |   +-- session.rs             Server-side session revocation (SR-011)
++-- services/
+|   +-- notification_ingest.rs Keylime notification ingestion: ZeroMQ subscriber, webhook receiver processing, signature verification, dedup, alert generation (FR-096..FR-098, SR-031)
 +-- audit/
 |   +-- logger.rs              Hash-chained audit entries (FR-061, SR-015)
 +-- repository/                                                          # <!-- CHANGED -->
@@ -430,6 +432,10 @@ The `KeylimeClient` is wrapped in `Arc<RwLock<Arc<KeylimeClient>>>` to support h
 | `mb_policy_id` | string? | Verifier `mb_policy` | FR-036 |
 | `tpm_policy` | string? | Verifier | FR-018 |
 | `regcount` | integer | Registrar | SR-025 |
+| `severity_level` | integer? | Verifier | FR-099 |
+| `last_event_id` | string? | Verifier | FR-099 |
+
+<!-- CHANGED: Added severity_level and last_event_id agent model fields for last failure event context (FR-099) -->
 
 **Agent Summary** (list view projection):
 
@@ -682,6 +688,34 @@ Each stage includes `duration_ms` (null if not reached).
 
 **Delivery Statuses:** `Pending`, `Sent`, `Failed`, `Retrying`
 
+<!-- CHANGED: Added ingested Keylime notification record, read state, and severity mapping for notification ingestion (FR-096, FR-098, FR-100, SR-031) -->
+
+**Ingested Keylime Notification Record** (FR-096) — the persistence-side counterpart consumed by the notification feed:
+
+| Field | Type | Description | SRS Trace |
+|-------|------|-------------|-----------|
+| `id` | UUID | Notification record identifier | FR-096 |
+| `keylime_type` | `revocation` \| `comm_error` | Keylime notification type | FR-096 |
+| `agent_id` | UUID | Agent the notification refers to | FR-096 |
+| `event_id` | string? | Keylime failure event ID (e.g., `qoute_validation.quote_validation`) | FR-098 |
+| `severity_label` | string? | Keylime-native severity label | FR-098 |
+| `context` | JSON? | Keylime failure context (contains `message`) | FR-098 |
+| `meta_data` | string? | Agent metadata carried by the notification | FR-096 |
+| `source_channel` | `zeromq` \| `webhook` | Ingestion channel that received the envelope | FR-096 |
+| `event_time` | string | Keylime-reported event time | FR-096 |
+| `received_at` | datetime | Backend reception timestamp | FR-096 |
+| `signature_valid` | boolean | SR-031 verification result | SR-031 |
+| `dedup_key` | string | Hash of `{agent_id, keylime_type, event_id, event_time}` | FR-096 |
+| `read_at` | datetime? | Per-user read state (null = unread) | FR-009, FR-100 |
+
+**Severity Mapping (default; administrator-configurable per FR-098):**
+
+| Keylime `severity_label` | Dashboard Alert Severity |
+|--------------------------|--------------------------|
+| `info`, `notice` | info |
+| `warning`, `error` | warning |
+| `critical`, `alert`, `emergency` | critical |
+
 **Trace:** Implementation -- `keylime-webtool-backend/src/models/alert.rs`
 
 #### 3.3.10 Frontend Type System
@@ -910,6 +944,7 @@ All list endpoints use a standard pagination wrapper inside `data`:
 |   +-- GET /summary             Alert KPI counts (FR-047)
 |   +-- PUT /thresholds          Configure thresholds (FR-011)
 |   +-- GET /notifications       In-app notifications (FR-009)
+|   +-- PUT /notifications/:id/read  Mark notification as read (FR-009, FR-100)
 |   +-- GET /:id                 Alert detail (FR-047)
 |   +-- POST /:id/acknowledge    Acknowledge (FR-047)
 |   +-- POST /:id/investigate    Start investigation (FR-047)
@@ -928,6 +963,7 @@ All list endpoints use a standard pagination wrapper inside `data`:
 |   +-- GET /status              Backend connectivity with probes (FR-057, FR-077)
 |   +-- GET /durable             Durable backends (FR-058)
 |   +-- GET /revocation-channels Revocation channels (FR-046)
+|   +-- POST /notifications/revocation  Verifier webhook receiver (FR-097, SR-031)
 |   +-- GET /siem                SIEM status (FR-063)
 +-- /performance
 |   +-- GET /verifiers           Verifier metrics (FR-064)
@@ -954,8 +990,10 @@ All list endpoints use a standard pagination wrapper inside `data`:
 |----------|-------|
 | Endpoint | `/ws/events` |
 | Authentication | JWT access token as query parameter `?token=<access_token>` |
-| Channels | `kpis`, `agents`, `alerts`, `policies` |
+| Channels | `kpis`, `agents`, `alerts`, `policies`, `notifications` |
 | Reconnection | Exponential backoff: `2^n * 1000ms`, capped at 30 seconds |
+
+<!-- CHANGED: Added notifications WebSocket channel for real-time notification delivery (FR-100) — pushes ingested Keylime notifications (FR-096) passing the severity threshold so the notification bell badge updates without polling; critical notifications additionally trigger frontend toasts -->
 
 **Frontend Hook:** `useWebSocket({ channel, onMessage, enabled })` manages connection lifecycle, automatic reconnection, and JSON message parsing.
 
@@ -1239,6 +1277,48 @@ tokio::spawn(background_observation_loop)
 **Configurable Interval:** The observation interval is read from `AppConfig::keylime::observation_interval_secs` (default: 30). Changing this value requires a restart; runtime hot-reload is not supported for the background task interval.
 
 **Trace:** SRS FR-087, FR-024, NFR-006, NFR-007, NFR-020; Implementation -- `keylime-webtool-backend/src/api/handlers/attestations.rs`
+
+<!-- CHANGED: New section — Data Flow: Keylime Notification Ingestion -->
+
+#### 3.5.5 Data Flow: Keylime Notification Ingestion
+
+Keylime delivers revocation notifications push-only over three channels: ZeroMQ PUB/SUB (`tcp://{zmq_ip}:{zmq_port}`, default 8992), webhook HTTP POST (Verifier `[revocations] webhook_url`), and agent-REST fan-out (`POST /v{version}/notifications/revocation` sent to every enrolled agent). The backend consumes the first two; the agent-REST channel targets Keylime agents directly and is only monitored for health (FR-046). Upstream Keylime provides no REST endpoint to retrieve past notifications and does not persist them, making the backend the system of record for notification history.
+
+```text
+ZeroMQ subscriber (NFR-006)      Verifier [revocations] webhook_url
+        |                                   |
+        |        {"msg": ..., "signature": ...} envelope
+        +-----------------+-----------------+
+                          |
+          POST /api/integrations/notifications/revocation (FR-097)
+                          |
+                          v
+              Signature verification (SR-031)
+                  |                       |
+           valid  v                       v  invalid / empty
+          Dedup check (dedup_key)    Quarantine store + CRITICAL
+                  |                  audit event (FR-042)
+      new event   v      duplicate: DROP (counted)
+          Persist notification record (FR-096)
+                  |
+          Severity / type mapping (FR-098)
+                  |
+          Create alert in "New" state (FR-047)
+                  |
+          WebSocket fan-out on `notifications` channel (FR-100)
+                  |
+          Bell badge update + critical toast (FR-009)
+```
+
+**Channel notes:**
+
+* The wire format on both consumed channels is the JSON envelope `{"msg": <JSON string>, "signature": <RSA signature>}`; the inner `msg` object carries `type` (`revocation` | `comm_error`), `agent_id`, `ip`, `port`, `tpm_policy`, `meta_data`, `event_time`, and — when a failure event is attached — `event_id`, `severity_label`, and `context`.
+* Keylime severity labels (`info` through `emergency`) are configurable per Verifier deployment (`severity_labels` / `severity_policy` in verifier.conf); the dashboard severity mapping (3.3.9) is therefore administrator-configurable (FR-098).
+* The webhook receiver responds `202 Accepted` for syntactically valid envelopes so the Verifier does not retry (Keylime treats only 200/202 as success); signature-verification failures are quarantined rather than reflected as HTTP errors (SR-031).
+* Notification payloads carry no sequence number; ordering relies on `event_time` and the 5-minute reconciliation sweep (NFR-020). Externally deleted agents are detected by that same sweep (FR-101) because upstream Keylime emits no deletion notification.
+* When neither push channel is enabled, the Verifier's persisted failure summary (`severity_level`, `last_event_id` surfaced per FR-099) and the background observation task (3.5.4) remain the fallback signal paths.
+
+**Trace:** SRS FR-046, FR-096–FR-101, NFR-006, NFR-029, SR-031; Implementation -- `keylime-webtool-backend/src/services/notification_ingest.rs`, `keylime-webtool-backend/src/api/handlers/integrations.rs`
 
 ### 3.6 State Dynamics View
 
@@ -1542,6 +1622,7 @@ Maximum 5 parallel concurrent log fetches to the Verifier API, enforced via Toki
 | Multi-tenancy | `tenant_id` in JWT claims, cross-tenant isolation | SR-019 |
 | Cache integrity | Signed cache entries with TTLs | SR-024 |
 | Re-registration alert | TPM key change detection via `regcount` | SR-025 |
+| Notification integrity | RSA signature verification gate on all ingestion channels; invalid/unsigned payloads quarantined with CRITICAL audit event | SR-031 |
 | Idle timeout | Configurable session timeout (default: 900s) | SR-028 |
 | Rate limiting | Per-user and global request rate limiting | SR-029, NFR-018 |
 | Cockpit authentication | PAM-based system login replaces OIDC/JWT in Cockpit mode; role mapped from system groups | SR-030, FR-092 |
@@ -1566,6 +1647,7 @@ Maximum 5 parallel concurrent log fetches to the Verifier API, enforced via Toki
 ## 6. SRS Traceability Matrix
 
 <!-- CHANGED: Traceability matrix updated — 3.3.11 added to FR-024, FR-034, FR-035, FR-039, FR-042, FR-047, FR-061, NFR-016, NFR-019, SR-013, SR-014, SR-015 -->
+<!-- CHANGED: Traceability matrix updated — FR-096 through FR-101, NFR-029, and SR-031 added for notification ingestion, alert alignment, and delivery -->
 
 ### 6.1 Functional Requirements
 
@@ -1636,6 +1718,12 @@ Maximum 5 parallel concurrent log fetches to the Verifier API, enforced via Toki
 | FR-093 | 3.2.4 | RPM packaging, /usr/share/cockpit/keylime/ installation path |
 | FR-094 | 3.2.4 | manifest.json conditions (path-exists) for conditional plugin visibility |
 | FR-095 | 3.4.3 | `GET /api/performance/registrar` — reachability, latency, agent count, registration throughput |
+| FR-096 | 3.3.9, 3.4.3, 3.5.5 | Ingested notification record, `GET /api/alerts/notifications`, ingestion pipeline with dedup |
+| FR-097 | 3.4.3, 3.5.5 | `POST /api/integrations/notifications/revocation` webhook receiver with async processing |
+| FR-098 | 3.3.4, 3.3.9, 3.5.5 | Severity mapping table, alert creation from ingested notifications |
+| FR-099 | 3.3.2, 3.4.3 | `severity_level`/`last_event_id` agent model fields, agent detail overview panel |
+| FR-100 | 3.4.3, 3.4.4 | `notifications` WebSocket channel, `PUT /api/alerts/notifications/:id/read`, toast component |
+| FR-101 | 3.5.4, 3.5.5 | Reconciliation sweep fleet-diff extension for external deletion detection |
 
 ### 6.2 Non-Functional Requirements
 
@@ -1653,6 +1741,7 @@ Maximum 5 parallel concurrent log fetches to the Verifier API, enforced via Toki
 | NFR-026 | 3.2.4, 5.1 | PatternFly 6 component library, CSS variable inheritance from Cockpit theme |
 | NFR-027 | 3.2.4, 5.1 | Cockpit iframe isolation, no cross-plugin shared state |
 | NFR-028 | 3.1.3, 3.4.6, 5.1 | cockpit-bridge mandatory proxy, no direct browser-to-backend connections |
+| NFR-029 | 3.5.5 | Ingestion pipeline latency budget: 5s processing, 1s WebSocket delivery |
 
 ### 6.3 Security Requirements
 
@@ -1670,3 +1759,4 @@ Maximum 5 parallel concurrent log fetches to the Verifier API, enforced via Toki
 | SR-015 | 3.3.11, 3.7.4 | `AuditRepository` append-only trait, SHA-256 hash chain |
 | SR-023 | 3.2.3 | `#![forbid(unsafe_code)]` on Rust crate |
 | SR-030 | 3.5.3, 5.1 | PAM authentication replaces OIDC/JWT in Cockpit mode; system group → RBAC role mapping |
+| SR-031 | 3.5.5, 5.1 | Signature verification gate on ingestion, quarantine store, audit integration |
