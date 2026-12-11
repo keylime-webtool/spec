@@ -10,16 +10,16 @@ This is a **specification-only repository** for the [Keylime Monitoring Dashboar
 
 | Document | Lines | Description |
 |----------|-------|-------------|
-| `SRS-Keylime-Monitoring-Tool.md` | ~4,000 | Software Requirements Specification — 85 FR, 24 NFR, 29 SR with Gherkin acceptance criteria |
-| `SDD-Keylime-Monitoring-Tool.md` | ~1,200 | Software Design Description (IEEE 1016-2009) — architecture, components, data models, API contracts |
+| `SRS-Keylime-Monitoring-Tool.md` | ~5,150 | Software Requirements Specification — 106 FR, 30 NFR, 32 SR with Gherkin acceptance criteria |
+| `SDD-Keylime-Monitoring-Tool.md` | ~1,850 | Software Design Description (IEEE 1016-2009) — architecture, components, data models, API contracts |
 
 ### SRS Structure
 
 1. Core Objective
 2. Requirements Inventory Table (FR/NFR/SR summary with traceability)
-3. Detailed Functional Requirements (FR-001 through FR-086)
-4. Non-Functional Requirements Detail (NFR-001 through NFR-024)
-5. Security Requirements Detail (SR-001 through SR-029)
+3. Detailed Functional Requirements (FR-001 through FR-108)
+4. Non-Functional Requirements Detail (NFR-001 through NFR-030)
+5. Security Requirements Detail (SR-001 through SR-032)
 6. Implementation Phasing
 7. Software Design Description Cross-Reference
 

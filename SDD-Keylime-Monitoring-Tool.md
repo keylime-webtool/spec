@@ -169,6 +169,44 @@ When deployed as a Cockpit plugin, the system boundary shifts: the browser commu
 
 **Trace:** SRS FR-088, FR-089, FR-090, FR-091, FR-092, SR-030
 
+<!-- CHANGED: Added Direct Mode context view for FR-102 through FR-108, NFR-030, and SR-032 -->
+
+#### 3.1.4 Direct Mode Context View
+
+In Direct Mode the system boundary collapses to the browser: the SPA talks **directly** to the Keylime Verifier and Registrar APIs, and neither the dashboard backend nor any other intermediate component is deployed. The topology is subject to the browser's same-origin policy: the SPA SHOULD be served from the same origin (scheme, host, and port) as the Keylime services so that no CORS handling is required and client-certificate selection operates natively (NFR-030).
+
+```text
++----------------+    mTLS (SR-004, SR-032)     +-----------------+
+|   Browser      | <-------------------------> | Keylime         |
+|   (React SPA)  |   GET/POST/PUT/DELETE       | Verifier API v2 |
+|   (Direct Mode)|   (FR-104, FR-105)          +-----------------+
+|                |    TLS (SR-009)             | Keylime         |
+|                | <-------------------------> | Registrar API   |
++----------------+      polling only           +-----------------+
+   no backend - no WebSocket - no server-side persistence
+   settings persisted in browser localStorage (FR-103)
+```
+
+**Key Differences from Standalone SPA (3.1.1):**
+
+| Aspect | Standalone SPA | Direct Mode |
+|--------|---------------|-------------|
+| Browser → Keylime | None (backend calls Keylime) | Direct mTLS from browser (FR-104, FR-107) |
+| Authentication | OIDC/SAML → JWT (SR-001) | Keylime client certificate only (SR-032) |
+| mTLS to Keylime | Backend reads certs from disk (SR-005) | Browser/OS keystore, user-imported (SR-032) |
+| Real-time updates | WebSocket (NFR-021) | Polling only (FR-104, NFR-007) |
+| Persistence | TimescaleDB + Redis | None (localStorage for settings, FR-103) |
+| Origins | Keylime origin unconstrained (server-to-server) | SPA served same-origin as Keylime (NFR-030) |
+
+**Direct Mode External Interfaces:**
+
+| Interface | Protocol | Authentication | SRS Trace |
+|-----------|----------|---------------|-----------|
+| Browser → Verifier | HTTPS (mTLS) | Browser client certificate | SR-004, SR-032, NFR-030 |
+| Browser → Registrar | HTTPS (TLS) | Server-side TLS | SR-009, NFR-030 |
+
+**Trace:** SRS FR-102 through FR-108, NFR-030, SR-032
+
 ### 3.2 Composition View
 
 #### 3.2.1 Backend Components
@@ -1320,6 +1358,39 @@ ZeroMQ subscriber (NFR-006)      Verifier [revocations] webhook_url
 
 **Trace:** SRS FR-046, FR-096–FR-101, NFR-006, NFR-029, SR-031; Implementation -- `keylime-webtool-backend/src/services/notification_ingest.rs`, `keylime-webtool-backend/src/api/handlers/integrations.rs`
 
+<!-- CHANGED: Added Direct Mode data flow for FR-102 through FR-108 and NFR-030 -->
+
+#### 3.5.6 Data Flow: Direct Mode (Browser to Keylime)
+
+Direct Mode removes every server-side element of the 3.5.1 flow. The browser is the HTTP client of the Keylime services; there is no JWT validation, RBAC, cache, repository, circuit breaker, or audit step because none of those components is deployed.
+
+```text
+Browser (SPA, Direct Mode active)
+    |
+    +-- Settings loaded from localStorage (FR-103): mode flag, verifierUrl, registrarUrl
+    |
+    +-- Polling loops (TanStack Query refetchInterval, NFR-007 pattern)
+    |       |
+    |       +-- Fleet read: GET {verifierUrl}/api/v2.0/agents (FR-104)
+    |       +-- Agent detail: GET {verifierUrl}/api/v2.0/agents/{id} (FR-104)
+    |       +-- Registrar read: GET {registrarUrl}/v2.0/agents[/{id}] (FR-104)
+    |       +-- Health probes: light requests every 1s (FR-108)
+    |
+    +-- TLS: mTLS with browser-held client certificate to Verifier (SR-032)
+    |       +-- Certificate missing/rejected -> inline import guidance (FR-107)
+    |
+    +-- KPI aggregation computed client-side (3.7.2 semantics) (FR-104)
+    |
+    +-- Agent management, direct calls (FR-105)
+            +-- POST {verifierUrl}/api/v2.0/agents/{id}   (add)
+            +-- PUT  {verifierUrl}/api/v2.0/agents/{id}   (reactivate)
+            +-- DELETE {verifierUrl}/api/v2.0/agents/{id} (delete)
+            +-- DELETE {registrarUrl}/v2.0/agents/{id}    (registered-agent delete)
+            +-- confirmation dialog before destructive operations; no audit trail
+```
+
+**Trace:** SRS FR-102, FR-103, FR-104, FR-105, FR-107, FR-108, NFR-030, SR-032; Implementation -- `keylime-webtool-frontend/src/` (direct-mode API client, settings store, mode indicator)
+
 ### 3.6 State Dynamics View
 
 #### 3.6.1 Agent State Machine
@@ -1371,6 +1442,30 @@ Draft --> PendingApproval --> Approved --> Applied
 **Constraint (SR-018):** The approver MUST NOT be the same identity as the drafter.
 
 **Trace:** SRS FR-039, SR-017, SR-018
+
+#### 3.6.4 Connection Mode State Machine
+
+<!-- CHANGED: Added connection mode state machine for the Direct Mode environment toggle extension (FR-102) -->
+
+The Settings page environment segmented control (FR-074) selects the operating mode. Transitions require an explicit apply action and persist the mode flag so page-load auto-detection does not rely on URL comparison.
+
+```text
+            apply                    apply
+  Mock ------------------> Production ------------------> Direct
+   ^                          |  ^                          |
+   |        apply             |  |        apply             |
+   +--------------------------+  +--------------------------+
+```
+
+| Source State | Event | Target State | Persistent Side Effects |
+|--------------|-------|--------------|------------------------|
+| Mock / Direct | User selects Production + Apply (FR-074) | Production | URL presets applied; backend settings API used (FR-072) |
+| Production / Direct | User selects Mock + Apply (FR-074) | Mock | Mock URL presets applied via backend |
+| Mock / Production | User selects Direct + Apply (FR-102) | Direct | Mode flag + Verifier/Registrar URLs persisted in localStorage (FR-103); Backend URL field not rendered |
+
+**State applicability:** Direct is production-only — no transition may carry mock defaults into Direct (SR-032, FR-102). From Direct, switching back to Mock/Production restores backend-driven operation and the persisted mode flag is cleared or overwritten accordingly.
+
+**Trace:** SRS FR-072, FR-074, FR-102, FR-103
 
 ### 3.7 Algorithm View
 
@@ -1525,6 +1620,8 @@ The Backend URL is also runtime-configurable via the Settings page (FR-072). The
 * `/api/*` -> `http://localhost:8080` (API backend, avoids CORS in dev mode)
 * `/ws/*` -> `ws://localhost:8080` (WebSocket)
 
+**Direct Mode Configuration (FR-102, FR-103):** When Direct Mode is active, the frontend persists `directMode` (mode flag), `directVerifierUrl`, and `directRegistrarUrl` in localStorage; the Axios backend client and backend settings API are bypassed entirely, and a dedicated fetch client issues direct Keylime requests with polling via the same TanStack Query wiring as the auto-refresh path. The auto-refresh wiring below applies unchanged to Direct Mode: the configured `refetchInterval` drives all direct reads (FR-104) and the 1-second health probes (FR-108).
+
 **Auto-Refresh Wiring:** The `visualizationStore` `autoRefresh` and `refreshInterval` settings are connected to `QueryClient.setDefaultOptions({ queries: { refetchInterval } })` in `App.tsx`, so all TanStack React Query hooks automatically poll at the configured interval when auto-refresh is enabled. When auto-refresh is disabled, `refetchInterval` is set to `false`, which stops all automatic polling. The refresh interval configuration control in the Settings page is also disabled (non-interactive) while auto-refresh is off, since the interval value has no effect.
 
 **Trace:** Implementation -- `keylime-webtool-frontend/vite.config.ts`, `keylime-webtool-frontend/src/App.tsx`
@@ -1601,6 +1698,7 @@ Maximum 5 parallel concurrent log fetches to the Verifier API, enforced via Toki
 ## 5. Design Overlays
 
 <!-- CHANGED: Security overlay — data minimization row updated; Performance overlay — cache strategy and storage fallback rows updated -->
+<!-- CHANGED: Security overlay — Direct Mode rows added for FR-102 through FR-108, NFR-030, and SR-032 -->
 ### 5.1 Security Overlay
 
 | Concern | Design Element | SRS Trace |
@@ -1628,6 +1726,9 @@ Maximum 5 parallel concurrent log fetches to the Verifier API, enforced via Toki
 | Cockpit authentication | PAM-based system login replaces OIDC/JWT in Cockpit mode; role mapped from system groups | SR-030, FR-092 |
 | Cockpit transport | cockpit-bridge proxies all traffic; mTLS certs stay server-side; no CORS | NFR-028, FR-089 |
 | Cockpit isolation | Plugin runs in Cockpit iframe; no cross-plugin shared state | NFR-027 |
+| Direct Mode transport | Browser → Keylime mTLS with browser-held client certificate; no proxy component; no dashboard-originated traffic | SR-004, SR-032, FR-107 |
+| Direct Mode access control | Keylime client-certificate authorization is the sole boundary; no OIDC/JWT/RBAC/session surfaces rendered; production-only (no mock) | SR-032, FR-102, FR-106 |
+| Direct Mode risk acceptance | Workstation-held client key documented as scoped SR-005 deviation; confined to controlled environments (NFR-012); destructive actions confirmed client-side, no audit trail | SR-032, SR-005, FR-105 |
 
 ### 5.2 Performance Overlay
 
@@ -1648,6 +1749,7 @@ Maximum 5 parallel concurrent log fetches to the Verifier API, enforced via Toki
 
 <!-- CHANGED: Traceability matrix updated — 3.3.11 added to FR-024, FR-034, FR-035, FR-039, FR-042, FR-047, FR-061, NFR-016, NFR-019, SR-013, SR-014, SR-015 -->
 <!-- CHANGED: Traceability matrix updated — FR-096 through FR-101, NFR-029, and SR-031 added for notification ingestion, alert alignment, and delivery -->
+<!-- CHANGED: Traceability matrix updated — FR-102 through FR-108, NFR-030, and SR-032 added for Direct Mode -->
 
 ### 6.1 Functional Requirements
 
@@ -1724,6 +1826,13 @@ Maximum 5 parallel concurrent log fetches to the Verifier API, enforced via Toki
 | FR-099 | 3.3.2, 3.4.3 | `severity_level`/`last_event_id` agent model fields, agent detail overview panel |
 | FR-100 | 3.4.3, 3.4.4 | `notifications` WebSocket channel, `PUT /api/alerts/notifications/:id/read`, toast component |
 | FR-101 | 3.5.4, 3.5.5 | Reconciliation sweep fleet-diff extension for external deletion detection |
+| FR-102 | 3.1.4, 3.6.4, 3.8.2 | Direct segment in Settings environment toggle; persisted mode flag in localStorage; Backend URL field suppression |
+| FR-103 | 3.8.2 | `directMode`/`directVerifierUrl`/`directRegistrarUrl` localStorage keys; backend settings API and health surfaces bypassed |
+| FR-104 | 3.1.4, 3.5.6 | Direct `GET /api/v2.0/agents[/:id]` (Verifier), `GET /v2.0/agents[/:id]` (Registrar); client-side KPI computation (3.7.2); polling refresh |
+| FR-105 | 3.5.6, 3.6.1 | Direct `POST`/`PUT`/`DELETE /api/v2.0/agents/:id` (Verifier), `DELETE /v2.0/agents/:id` (Registrar); confirmation dialogs; no audit trail |
+| FR-106 | 3.1.4, 3.5.6 | Direct Mode badge component; route-level gating of backend-dependent views with unavailable-state pages |
+| FR-107 | 3.1.4, 5.1 | Browser/OS keystore client certificate handling; no proxy; inline import guidance on certificate errors |
+| FR-108 | 3.5.6, 3.8.2 | Frontend-issued 1s health probes, error surfaces with failing URL, retry affordance, stale-data marking |
 
 ### 6.2 Non-Functional Requirements
 
@@ -1742,6 +1851,7 @@ Maximum 5 parallel concurrent log fetches to the Verifier API, enforced via Toki
 | NFR-027 | 3.2.4, 5.1 | Cockpit iframe isolation, no cross-plugin shared state |
 | NFR-028 | 3.1.3, 3.4.6, 5.1 | cockpit-bridge mandatory proxy, no direct browser-to-backend connections |
 | NFR-029 | 3.5.5 | Ingestion pipeline latency budget: 5s processing, 1s WebSocket delivery |
+| NFR-030 | 3.1.4, 3.5.6 | Same-origin deployment topology; CORS-free operation; polling reads bounded by NFR-009 scale |
 
 ### 6.3 Security Requirements
 
@@ -1760,3 +1870,4 @@ Maximum 5 parallel concurrent log fetches to the Verifier API, enforced via Toki
 | SR-023 | 3.2.3 | `#![forbid(unsafe_code)]` on Rust crate |
 | SR-030 | 3.5.3, 5.1 | PAM authentication replaces OIDC/JWT in Cockpit mode; system group → RBAC role mapping |
 | SR-031 | 3.5.5, 5.1 | Signature verification gate on ingestion, quarantine store, audit integration |
+| SR-032 | 3.1.4, 5.1 | Browser-held mTLS client key (scoped SR-005 deviation); Keylime client-cert authorization as sole access-control boundary; production-only restriction |
