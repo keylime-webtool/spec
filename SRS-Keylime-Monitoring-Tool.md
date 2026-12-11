@@ -135,6 +135,15 @@ The System transforms Keylime from a CLI-driven security tool into a visual oper
 | FR-099 | Agent detail last failure event context (severity_level, last_event_id) | MUST | Agent Detail - Overview Panel |
 | FR-100 | Real-time notification delivery via WebSocket notifications channel with toast | MUST | Dashboard - Navigation Structure |
 | FR-101 | Externally deleted agent detection via reconciliation | SHOULD | Revocation - Alert Workflow |
+| FR-102 | Direct Mode activation via environment segmented control (Mock/Production/Direct), production-only | MUST | Settings - Environment Switching |
+| FR-103 | Direct Mode browser-side connection persistence and backend surface suppression | MUST | Settings - Configuration Persistence |
+| FR-104 | Direct Mode fleet and agent reads directly from Verifier/Registrar APIs via polling | MUST | Agent Fleet - List View |
+| FR-105 | Direct Mode agent management operations against Verifier/Registrar (add, reactivate, delete) | MUST | Agent Detail - Overview Panel |
+| FR-106 | Direct Mode capability gating with persistent mode indicator | MUST | Dashboard - Navigation Structure |
+| FR-107 | Direct Mode mTLS client certificate handling without proxy (browser/OS keystore) | MUST | Security - mTLS |
+| FR-108 | Direct Mode Verifier/Registrar reachability, error handling, and stale-data marking | MUST | Integration Status - Backend Connectivity |
+
+<!-- CHANGED: Added FR-102 through FR-108 for Direct Mode — backend-less frontend operating directly against Verifier/Registrar APIs -->
 
 ### 2.2 Non-Functional Requirements
 
@@ -169,6 +178,9 @@ The System transforms Keylime from a CLI-driven security tool into a visual oper
 | NFR-027 | iframe isolation with no cross-plugin shared state | MUST | Cockpit Plugin - Isolation |
 | NFR-028 | cockpit-bridge as mandatory proxy for all backend communication | MUST | Cockpit Plugin - Communication Architecture |
 | NFR-029 | Notification processing and delivery latency | MUST | Technical Architecture - Event-Driven Ingestion |
+| NFR-030 | Direct Mode same-origin deployment topology; CORS-free operation; polling within NFR-009 scale | MUST | Deployment - Offline & Air-Gapped |
+
+<!-- CHANGED: Added NFR-030 for Direct Mode deployment topology and browser origin constraints -->
 
 ### 2.3 Security Requirements
 
@@ -205,6 +217,9 @@ The System transforms Keylime from a CLI-driven security tool into a visual oper
 | SR-029 | Rate limiting on dashboard session creation endpoint | MUST | Attestation Modes - Comparative View |
 | SR-030 | PAM authentication replaces OIDC/JWT in Cockpit deployment mode | MUST | Cockpit Plugin - Authentication |
 | SR-031 | Keylime notification signature verification on ingestion | MUST | Revocation - Notification Channels |
+| SR-032 | Direct Mode browser-held mTLS client key in browser/OS keystore — scoped SR-005 deviation | MUST | Secret Management - Credential Lifecycle |
+
+<!-- CHANGED: Added SR-032 for the Direct Mode browser-held mTLS client key (scoped SR-005 deviation) -->
 
 ---
 
@@ -774,6 +789,8 @@ Feature: Agent Detail Actions
     Then the System MUST display an error "Agent unreachable — attestation could not be initiated"
     And the agent state MUST remain unchanged
 ```
+
+> **Direct Mode Note:** In Direct Mode these actions are performed directly against the Keylime APIs (FR-105): Reactivate and Delete invoke the Verifier, adding an agent and deleting the Registrar registration are supported, and Export is limited to data derivable from live Verifier/Registrar responses. RBAC restrictions (SR-003) do not apply (SR-032); destructive actions SHOULD require confirmation because no dashboard audit trail (FR-042) exists in this mode.
 
 ### FR-020: Agent Detail Six-Tab Deep-Dive
 
@@ -1817,6 +1834,8 @@ Feature: Backend Connectivity Status
     And the Core Services sections MUST be re-enabled automatically
 ```
 
+> **Direct Mode Note:** In Direct Mode the "Webtool Backend" section MUST NOT be rendered and its probe MUST NOT be polled (FR-103); Core Services status is measured by the frontend directly against the Verifier/Registrar (FR-108).
+
 ### FR-058: Durable Attestation Backend Monitoring
 
 **Description:** The System MUST monitor all durable attestation backends: Rekor (transparency log) with upload latency and inclusion proofs, Redis (time-series data) with latency, memory usage, and key count, SQL DB (persistent storage) with query time and storage growth, File-based (local audit trail) with disk usage and write speed, and RFC 3161 TSA (timestamping authority) with response time and token validity. Alerts MUST fire on: upload failures, log unavailable, connection lost, high latency, storage full, slow queries, disk full, permission errors, TSA unreachable, and certificate expired.
@@ -2307,6 +2326,8 @@ Feature: Runtime Keylime Connection Configuration
 ```
 
 > **Cockpit Deployment Note:** In Cockpit deployments, the backend URL is configured via the cockpit-bridge configuration file (`/etc/cockpit/keylime.conf`), not through the Settings page. The Backend URL field MUST NOT be rendered in Cockpit deployments. Verifier and Registrar URLs remain configurable through the backend settings API. See FR-089, FR-091.
+>
+> **Direct Mode Note:** In Direct Mode the Backend URL field MUST NOT be rendered either (no backend exists); Verifier and Registrar URL changes are validated, applied, and persisted browser-side instead of via the backend settings API. See FR-102, FR-103.
 
 ### FR-073: mTLS Certificate Configuration UI
 
@@ -2376,6 +2397,8 @@ Feature: Mock/Production Environment Toggle
     When the user navigates to the Settings page
     Then the environment toggle MUST show "Mock" as the active mode
 ```
+
+> **Direct Mode Note:** The segmented control gains a third segment — "Direct" — offering **Mock | Production | Direct** (FR-102). Unlike Mock/Production, Direct is production-only and is not a URL-preset switch: it changes the operating topology (browser-only, no backend). While Direct is selected, the Backend URL field MUST NOT be rendered and configuration persists browser-side (FR-103). See FR-102 through FR-108, NFR-030, and SR-032.
 
 ### FR-075: TOML Config File Persistence for Backend Settings
 
@@ -2461,6 +2484,8 @@ Feature: Webtool Backend Health Check
     Then the "Webtool Backend" section MUST show "UP" within 1 second
     And the disabled sections MUST be re-enabled automatically
 ```
+
+> **Direct Mode Note:** In Direct Mode the "Webtool Backend" section MUST NOT be rendered and the backend settings endpoint MUST NOT be polled (FR-103); the 1-second polling applies instead to frontend-issued Verifier/Registrar probes (FR-108).
 
 ### FR-078: Timezone Selection with Auto-Detect
 
@@ -3325,6 +3350,224 @@ Feature: Externally Deleted Agent Detection
 
 **Implementation Notes:** This requirement documents an upstream Keylime limitation: agent deletion (`DELETE /vX/agents/{agent_id}`) emits no notification on any channel, and the Verifier's notification types are limited to `revocation` and `comm_error`. Fleet-diff detection during the NFR-020 sweep is therefore the only available mechanism; consumers polling `GET /vX/agents/{agent_id}` would observe HTTP 404 after deletion.
 
+<!-- CHANGED: Added FR-102 through FR-108 for Direct Mode — a backend-less operating mode where the frontend talks directly to the Keylime Verifier/Registrar APIs; production-only, activated as a third segment of the FR-074 environment toggle, mTLS via browser-held client certificate, polling-based reads, and Verifier/Registrar-native management operations -->
+
+### FR-102: Direct Mode Activation via Environment Segmented Control
+
+**Description:** The System MUST extend the environment segmented control on the Settings page (FR-074) with a third segment — "Direct" — so the control offers **Mock | Production | Direct**. Direct Mode MUST be production-only: selecting the Direct segment MUST NOT populate URL fields with mock defaults, and the mode MUST NOT be combined with mock data or mock fixtures. While Direct is selected, the Backend URL field MUST NOT be rendered (same suppression pattern as the Cockpit deployment note in FR-072); only the Verifier and Registrar URL fields MUST remain configurable. The active segment MUST be persisted as an explicit mode flag so that page-load auto-detection (FR-074) does not rely on URL comparison alone. Switching to or from Direct MUST require an explicit apply action, consistent with FR-074.
+
+**Trace:** Settings - Environment Switching; FR-072 (Runtime Keylime Connection URL Configuration); FR-074 (Mock/Production Environment Toggle)
+
+```gherkin
+Feature: Direct Mode Activation
+
+  Scenario: Select the Direct segment
+    Given the user is on the Settings page
+    When the user selects "Direct" in the environment segmented control
+    Then the Verifier and Registrar URL fields MUST remain configurable
+    And the Backend URL field MUST NOT be rendered
+    And no mock default URLs MUST be populated
+    And the user MUST confirm the change (Apply) for it to take effect
+
+  Scenario: Page-load auto-detection uses the persisted mode flag
+    Given Direct Mode was active when the browser was closed
+    When the user reloads the Settings page
+    Then the "Direct" segment MUST be shown as active
+    And the mode MUST be restored from the persisted mode flag rather than URL comparison
+
+  Scenario: Direct Mode takes effect after apply
+    Given the user has selected and applied "Direct"
+    When the user navigates to any view
+    Then a persistent Direct Mode indicator MUST be visible (FR-106)
+    And no request MUST be made to the dashboard backend (FR-103)
+```
+
+### FR-103: Direct Mode Browser-Side Connection Persistence and Backend Surface Suppression
+
+**Description:** In Direct Mode, all connection configuration (Verifier URL, Registrar URL, and the mode flag of FR-102) MUST persist browser-side (e.g., localStorage), because the backend settings API (FR-072) and TOML persistence (FR-075) are unavailable by definition of the mode. While Direct Mode is active, the frontend MUST NOT issue any request to the dashboard backend. Backend-oriented connectivity surfaces — the Webtool Backend section of the connectivity status dashboard (FR-057) and the Webtool Backend health check (FR-077) — MUST NOT be rendered or polled.
+
+**Trace:** Settings - Configuration Persistence; FR-057 (Backend Connectivity Status); FR-072 (Runtime Connection URL Configuration); FR-075 (TOML Config File Persistence); FR-077 (Webtool Backend Health Check)
+
+```gherkin
+Feature: Direct Mode Connection Persistence
+
+  Scenario: Configuration survives page reload
+    Given Direct Mode is active with Verifier URL "https://verifier:8881"
+    When the user reloads the page
+    Then the frontend MUST restore the Verifier URL from browser-side storage
+    And the frontend MUST NOT call the backend settings API
+
+  Scenario: No backend requests in Direct Mode
+    Given Direct Mode is active
+    When the user browses any available view
+    Then no HTTP request MUST be made to the dashboard backend
+
+  Scenario: Backend health surfaces suppressed
+    Given Direct Mode is active
+    When the user opens the connectivity status view
+    Then the "Webtool Backend" section MUST NOT be rendered
+    And its health check MUST NOT be polled
+```
+
+### FR-104: Direct Mode Fleet and Agent Reads from Keylime APIs
+
+**Description:** In Direct Mode, the fleet list, agent detail, and fleet KPIs MUST be served directly from the Keylime APIs by the frontend: the agent list via `GET /api/v2.0/agents` (Verifier), agent detail — including quote status, TPM/PCR values, and IMA results — via `GET /api/v2.0/agents/{agent_id}` (Verifier), and registered-agent identity data via `GET /v2.0/agents` and `GET /v2.0/agents/{agent_id}` (Registrar). Updates MUST be obtained by polling at the configured refresh interval (FR-002, FR-006, NFR-001); WebSocket channels (NFR-021, FR-090) MUST NOT be used. KPI cards MUST be computed client-side from the retrieved agent list with the same aggregation semantics as the backend KPI fallback computation. Direct Mode SHOULD be operated within the polling-fallback fleet scale target (NFR-009).
+
+**Trace:** Agent Fleet - List View; Agent Detail - Overview Panel; Dashboard - Key Performance Indicators; NFR-002 (Dual API Version Support)
+
+```gherkin
+Feature: Direct Mode Fleet and Agent Reads
+
+  Scenario: Fleet list renders directly from the Verifier
+    Given Direct Mode is active and the Verifier is reachable
+    When the user opens the Fleet view
+    Then agent states MUST be rendered from "GET /api/v2.0/agents"
+    And the data MUST refresh on the configured polling interval
+    And no request MUST be made to the dashboard backend
+
+  Scenario: Agent detail reads quote and measurement data
+    Given Direct Mode is active
+    When the user opens the detail page of agent "a1b2c3d4"
+    Then quote status, TPM/PCR values, and IMA results MUST be rendered from "GET /api/v2.0/agents/a1b2c3d4"
+
+  Scenario: KPIs are computed client-side
+    Given Direct Mode is active and the agent list is loaded
+    When the user opens the Dashboard overview
+    Then KPI cards MUST be computed in the browser from the retrieved agent list
+    And the computation MUST match the backend KPI aggregation semantics
+
+  Scenario: Historical data is not available
+    Given Direct Mode is active
+    When the user views an agent detail page
+    Then no attestation timeline history MUST be offered beyond the current Verifier response
+```
+
+### FR-105: Direct Mode Agent Management Operations
+
+**Description:** In Direct Mode, the agent management operations natively supported by the Keylime APIs MUST be available as the counterpart of the standard-mode Agent Actions (FR-019): adding an agent (`POST /api/v2.0/agents/{agent_id}`), Reactivate (`PUT /api/v2.0/agents/{agent_id}`), and Delete (`DELETE /api/v2.0/agents/{agent_id}`) on the Verifier, and deleting a registered agent (`DELETE /v2.0/agents/{agent_id}`) on the Registrar. Backend-mediated actions (Force Attest via the dashboard pipeline, Export of historical data) MUST NOT be rendered in Direct Mode. Because the dashboard audit trail (FR-042), two-person rule (FR-039), change-management integration (FR-041), and RBAC (SR-003) are backend capabilities, they MUST NOT be available (SR-032); destructive actions SHOULD require an explicit confirmation dialog, and completed operations MUST be reflected in the UI within one refresh interval.
+
+**Trace:** Agent Detail - Overview Panel; FR-019 (Agent Actions); SR-032 (Direct Mode Browser-Held mTLS Client Key)
+
+```gherkin
+Feature: Direct Mode Agent Management
+
+  Scenario: Delete an agent directly on the Verifier
+    Given Direct Mode is active
+    And the user has confirmed the delete dialog for agent "a1b2c3d4"
+    When the user performs the Delete action
+    Then "DELETE /api/v2.0/agents/a1b2c3d4" MUST be invoked on the Verifier
+    And the fleet list MUST reflect the removal within one refresh interval
+
+  Scenario: Reactivate an agent directly on the Verifier
+    Given Direct Mode is active and agent "a1b2c3d4" is stopped
+    When the user performs the Reactivate action
+    Then "PUT /api/v2.0/agents/a1b2c3d4" MUST be invoked on the Verifier
+
+  Scenario: Add an agent directly on the Verifier
+    Given Direct Mode is active
+    When the user submits a new agent "a1b2c3d4" with its enrollment attributes
+    Then "POST /api/v2.0/agents/a1b2c3d4" MUST be invoked on the Verifier
+    And the UI MUST reflect the agent in the fleet within one refresh interval
+
+  Scenario: Delete a registered agent on the Registrar
+    Given Direct Mode is active and agent "a1b2c3d4" is registered
+    When the user performs the Registrar delete action
+    Then "DELETE /v2.0/agents/a1b2c3d4" MUST be invoked on the Registrar
+
+  Scenario: Confirmation required for destructive actions
+    Given Direct Mode is active
+    When the user clicks a delete action
+    Then an explicit confirmation dialog MUST be shown before the request is issued
+    And no audit entry MUST be claimed, since no dashboard audit trail exists in this mode
+
+  Scenario: Backend-only actions are not rendered
+    Given Direct Mode is active
+    When the user opens an agent detail page
+    Then actions requiring the dashboard backend MUST NOT be rendered
+```
+
+### FR-106: Direct Mode Capability Gating and Persistent Mode Indicator
+
+**Description:** While Direct Mode is active, the UI MUST display a persistent indicator that Direct Mode is active. Views requiring backend persistence, ingestion, or integrations — attestation history and analytics (FR-024, FR-030 through FR-032), background attestation recording (FR-087), revocation ingestion and alert lifecycle (FR-046 through FR-049, FR-096 through FR-100), policy management (FR-033 through FR-039), audit log (FR-042), compliance and integrations (FR-059 through FR-063), and the AI Assistant (FR-071) — MUST be either hidden from navigation or rendered as explicitly unavailable with an explanation referencing the active mode. Navigation to a gated view (including deep links) MUST NOT trigger any backend request.
+
+**Trace:** Dashboard - Navigation Structure; NFR-016 (Graceful Degradation)
+
+```gherkin
+Feature: Direct Mode Capability Gating
+
+  Scenario: Persistent mode indicator
+    Given Direct Mode is active
+    When the user navigates to any view
+    Then a Direct Mode indicator MUST remain visible on all pages
+
+  Scenario: Backend-dependent view is gated
+    Given Direct Mode is active
+    When the user navigates to a backend-dependent view (e.g., attestation analytics)
+    Then the view MUST be hidden or clearly marked unavailable with an explanation
+    And no backend request MUST be attempted
+
+  Scenario: Deep link to a gated view
+    Given Direct Mode is active
+    When the user opens a deep link to a backend-dependent view
+    Then an unavailable-state page MUST be shown referencing the active mode
+    And no backend request MUST be attempted
+```
+
+### FR-107: Direct Mode mTLS Client Certificate Handling Without Proxy
+
+**Description:** Direct Mode MUST operate without any intermediate proxy component: requests to the Verifier MUST travel directly from the browser over mTLS using the Verifier client certificate imported by the user into the browser/OS keystore. Web pages cannot select client certificates programmatically, so the frontend MUST NOT attempt per-request certificate selection; it SHOULD instead provide inline guidance for importing the certificate when a request fails due to a missing or rejected client certificate. The backend certificate management UI (FR-073) MUST NOT be used in Direct Mode. This browser-held key constitutes the scoped SR-005 deviation defined in SR-032.
+
+**Trace:** Security - mTLS; SR-004 (mTLS for Keylime API Communication); SR-005 (mTLS Private Key Protection); SR-032 (Direct Mode Browser-Held mTLS Client Key); FR-073 (mTLS Certificate Configuration UI)
+
+```gherkin
+Feature: Direct Mode mTLS Client Certificate Handling
+
+  Scenario: mTLS to the Verifier with the imported client certificate
+    Given Direct Mode is active
+    And the Verifier client certificate/private key is imported into the browser or OS keystore
+    When the frontend performs any request against the Verifier
+    Then the request MUST be performed over mTLS presenting the imported client certificate
+    And no intermediate proxy component MUST be required or used
+
+  Scenario: Guidance on missing client certificate
+    Given Direct Mode is active and no usable client certificate is available
+    When a Verifier request fails with a certificate error
+    Then the frontend MUST show guidance for importing the Verifier client certificate
+
+  Scenario: Backend certificate settings are not used
+    Given Direct Mode is active
+    When the user opens the Settings page
+    Then the backend certificate management UI (FR-073) MUST NOT be offered
+```
+
+### FR-108: Direct Mode Reachability Monitoring, Error Handling, and Stale-Data Marking
+
+**Description:** In Direct Mode, the frontend MUST probe Verifier and Registrar reachability and measure request latency itself, reusing the 1-second `refetchInterval` of the standard health check (FR-077), and render the results in the Core Services connectivity surfaces. When an endpoint is unreachable, the UI MUST display an error including the failing URL and a retry affordance. Data previously fetched MUST be marked stale with its last-success timestamp until fresh data arrives. Recovery MUST be detected automatically by the same polling.
+
+**Trace:** Integration Status - Backend Connectivity; FR-064 (Verifier Reachability, Latency, and Capacity Monitoring); FR-077 (Webtool Backend Health Check); FR-095 (Registrar Reachability, Latency, and Registration Monitoring)
+
+```gherkin
+Feature: Direct Mode Reachability and Error Handling
+
+  Scenario: Frontend measures reachability and latency
+    Given Direct Mode is active
+    When the Connectivity view is open
+    Then the frontend MUST probe the Verifier and Registrar every 1 second
+    And display reachability and latency for the configured URLs
+
+  Scenario: Verifier unreachable
+    Given Direct Mode is active and the Verifier is unreachable
+    When the next probe completes
+    Then an error MUST be shown including the Verifier URL and a retry affordance
+    And previously fetched data MUST be marked stale with its last-success timestamp
+
+  Scenario: Automatic recovery
+    Given Direct Mode is active and the Verifier was unreachable
+    When the Verifier becomes reachable again
+    Then the status MUST return to UP within 1 second
+    And the stale markings MUST clear with the next successful fetch
+```
+
 ---
 
 ## 4. Non-Functional Requirements Detail
@@ -4040,6 +4283,30 @@ Feature: Notification Processing and Delivery Latency
     And the bell badge MUST reflect the new notification within one round trip of the delivered message
 ```
 
+<!-- CHANGED: Added NFR-030 for Direct Mode deployment topology and browser origin (CORS) constraints -->
+
+### NFR-030: Direct Mode Deployment Topology and Browser Origin Constraints
+
+**Description:** The primary documented Direct Mode topology MUST be same-origin: the SPA is served from the same origin (scheme, host, and port) as the Keylime services so the browser's same-origin policy imposes no CORS requirements and client-certificate selection operates natively. Because the System MUST NOT modify Keylime (NFR-003) and upstream Keylime services ship no CORS middleware, cross-origin deployment MUST be supported only where the administrator has arranged CORS support through upstream configuration or fronting infrastructure; where cross-origin requests are blocked by the browser, the frontend MUST surface a clear connectivity error per FR-108. Direct Mode fleet scale SHOULD stay within the polling-fallback target (NFR-009).
+
+**Trace:** Deployment - Offline & Air-Gapped; NFR-003 (Non-Invasive Architecture); NFR-015 (Multiple Deployment Options)
+
+```gherkin
+Feature: Direct Mode Deployment Topology
+
+  Scenario: Same-origin deployment
+    Given the SPA is served from the same origin as the Keylime services
+    When Direct Mode requests the Verifier API
+    Then the request MUST be same-origin and MUST NOT require CORS handling
+
+  Scenario: Cross-origin without CORS support fails with a clear error
+    Given the SPA origin differs from the Verifier origin
+    And the Keylime services provide no CORS headers
+    When a Direct Mode request is blocked by the browser
+    Then the frontend MUST surface a connectivity error per FR-108
+    And the deployment documentation MUST identify same-origin as the supported topology
+```
+
 ---
 
 ## 5. Security Requirements Detail
@@ -4204,6 +4471,8 @@ Feature: mTLS Private Key Protection
     Then the System MUST refuse to start
     And the error MUST indicate "HSM unreachable — cannot load mTLS key"
 ```
+
+> **Direct Mode Note:** SR-005 applies to the standard and Cockpit deployments, where the backend holds the private key. In Direct Mode the private key is held in the user's browser/OS keystore and never touches the dashboard — a deviation explicitly scoped and constrained by SR-032 (FR-107).
 
 ### SR-006: HSM or Vault-Backed Key Storage
 
@@ -4787,6 +5056,35 @@ Feature: Keylime Notification Signature Verification
 
 **Implementation Notes:** Keylime signs each revocation notification with the per-agent `revocation_key` supplied at enrollment; the signature is empty when no key was provided. The verification certificate is the corresponding public key material (the revocation certificate). Keylime itself exposes the same consumer-side pattern in `revocation_notifier.process_revocation()`, which validates the signature with the revocation certificate before invoking the consumer callback.
 
+<!-- CHANGED: Added SR-032 scoping the Direct Mode deviation from SR-005 — browser-held mTLS client key, Keylime client-certificate authorization as the sole access-control boundary -->
+
+### SR-032: Direct Mode Browser-Held mTLS Client Key — Scoped SR-005 Deviation
+
+**Description:** In Direct Mode, SR-005 (server-side mTLS private key protection) is superseded by a scoped deviation: the Verifier client private key MUST exist only in the user's browser/OS keystore and be presented by the browser directly against the Keylime services, without any intermediate proxy (FR-107). Direct Mode MUST be production-only and restricted to real Keylime endpoints (FR-102). The Keylime services' own client-certificate authorization MUST be treated as the sole access-control boundary: dashboard authentication (SR-001), MFA (SR-002), RBAC (SR-003), and JWT sessions (SR-010, SR-011) MUST NOT be available. Deployments MUST document the accepted risk — workstation-held key material is weaker than HSM/Vault-backed storage (SR-006) — and the mode SHOULD be confined to single-administrator, controlled environments such as air-gapped deployments (NFR-012).
+
+**Trace:** Secret Management - Credential Lifecycle; SR-004 (mTLS for Keylime API Communication); SR-005 (mTLS Private Key Protection); SR-006 (HSM or Vault-Backed Key Storage); FR-102, FR-107
+
+```gherkin
+Feature: Direct Mode Browser-Held Client Key
+
+  Scenario: Key material never touches the dashboard
+    Given Direct Mode is active
+    When the user authenticates to the Verifier
+    Then the client certificate and private key MUST be provided by the browser or OS keystore
+    And they MUST never be uploaded to, stored by, or transmitted through any dashboard component
+
+  Scenario: No dashboard authentication surfaces in Direct Mode
+    Given Direct Mode is active
+    When the user opens the Settings page or any view
+    Then OIDC, RBAC, and JWT session surfaces MUST NOT be offered
+    And access control MUST be enforced solely by the Keylime services' client-certificate authorization
+
+  Scenario: Production-only constraint
+    Given the environment segmented control (FR-074) is active
+    When Direct Mode is selected
+    Then only real Keylime endpoints MUST be configured and no mock data sources MUST be reachable
+```
+
 ---
 
 ## 6. Implementation Phasing
@@ -4804,6 +5102,10 @@ As defined in the source presentation, the implementation follows three phases:
 <!-- CHANGED: Added phase mapping for notification ingestion requirements FR-096 through FR-101, NFR-029, and SR-031 -->
 
 **Notification Ingestion Requirements:** FR-096 through FR-101, NFR-029, and SR-031 extend the Phase 2 "alert notifications" scope: signature-verified ingestion (SR-031, FR-096, FR-097), alert alignment with Keylime notifications (FR-098), surfacing and real-time delivery (FR-099, FR-100), and reconciliation-based external-deletion detection (FR-101, building on the NFR-020 sweep).
+
+<!-- CHANGED: Added phase mapping for Direct Mode requirements FR-102 through FR-108, NFR-030, and SR-032 -->
+
+**Direct Mode:** FR-102 through FR-108, NFR-030, and SR-032 introduce a third operating mode (after the standard backend mode and the Cockpit plugin mode) in which the frontend connects directly to the Keylime Verifier/Registrar without the dashboard backend. It is targeted at Phase 3 alongside air-gapped packaging, where its controlled-environment security posture (SR-032, NFR-012) and zero-footprint deployment (NFR-013, NFR-015) align. The mode reuses the Phase 1 fleet and agent-detail views, the Phase 2 Settings surfaces (FR-072, FR-074), and the client-side KPI fallback computation; backend persistence, ingestion, and integration features are gated off (FR-106).
 
 **Trace:** Implementation Roadmap
 
