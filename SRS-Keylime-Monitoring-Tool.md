@@ -3409,9 +3409,11 @@ Feature: Direct Mode Connection Persistence
     And its health check MUST NOT be polled
 ```
 
+<!-- CHANGED: Corrected Verifier API paths after frontend implementation feedback: upstream Keylime serves the Verifier REST API under /v2.0/... with no /api prefix (the /api prefix exists only in the dashboard backend URL space), and reactivate is the sub-path PUT /v2.0/agents/{agent_id}/reactivate (keylime/web/verifier_server.py, cloud_verifier_tornado.py) -->
+
 ### FR-104: Direct Mode Fleet and Agent Reads from Keylime APIs
 
-**Description:** In Direct Mode, the fleet list, agent detail, and fleet KPIs MUST be served directly from the Keylime APIs by the frontend: the agent list via `GET /api/v2.0/agents` (Verifier), agent detail — including quote status, TPM/PCR values, and IMA results — via `GET /api/v2.0/agents/{agent_id}` (Verifier), and registered-agent identity data via `GET /v2.0/agents` and `GET /v2.0/agents/{agent_id}` (Registrar). Updates MUST be obtained by polling at the configured refresh interval (FR-002, FR-006, NFR-001); WebSocket channels (NFR-021, FR-090) MUST NOT be used. KPI cards MUST be computed client-side from the retrieved agent list with the same aggregation semantics as the backend KPI fallback computation. Direct Mode SHOULD be operated within the polling-fallback fleet scale target (NFR-009).
+**Description:** In Direct Mode, the fleet list, agent detail, and fleet KPIs MUST be served directly from the Keylime APIs by the frontend: the agent list via `GET /v2.0/agents` (Verifier), agent detail — including quote status, TPM/PCR values, and IMA results — via `GET /v2.0/agents/{agent_id}` (Verifier), and registered-agent identity data via `GET /v2.0/agents` and `GET /v2.0/agents/{agent_id}` (Registrar). Updates MUST be obtained by polling at the configured refresh interval (FR-002, FR-006, NFR-001); WebSocket channels (NFR-021, FR-090) MUST NOT be used. KPI cards MUST be computed client-side from the retrieved agent list with the same aggregation semantics as the backend KPI fallback computation. Direct Mode SHOULD be operated within the polling-fallback fleet scale target (NFR-009).
 
 **Trace:** Agent Fleet - List View; Agent Detail - Overview Panel; Dashboard - Key Performance Indicators; NFR-002 (Dual API Version Support)
 
@@ -3421,14 +3423,14 @@ Feature: Direct Mode Fleet and Agent Reads
   Scenario: Fleet list renders directly from the Verifier
     Given Direct Mode is active and the Verifier is reachable
     When the user opens the Fleet view
-    Then agent states MUST be rendered from "GET /api/v2.0/agents"
+    Then agent states MUST be rendered from "GET /v2.0/agents"
     And the data MUST refresh on the configured polling interval
     And no request MUST be made to the dashboard backend
 
   Scenario: Agent detail reads quote and measurement data
     Given Direct Mode is active
     When the user opens the detail page of agent "a1b2c3d4"
-    Then quote status, TPM/PCR values, and IMA results MUST be rendered from "GET /api/v2.0/agents/a1b2c3d4"
+    Then quote status, TPM/PCR values, and IMA results MUST be rendered from "GET /v2.0/agents/a1b2c3d4"
 
   Scenario: KPIs are computed client-side
     Given Direct Mode is active and the agent list is loaded
@@ -3444,7 +3446,7 @@ Feature: Direct Mode Fleet and Agent Reads
 
 ### FR-105: Direct Mode Agent Management Operations
 
-**Description:** In Direct Mode, the agent management operations natively supported by the Keylime APIs MUST be available as the counterpart of the standard-mode Agent Actions (FR-019): adding an agent (`POST /api/v2.0/agents/{agent_id}`), Reactivate (`PUT /api/v2.0/agents/{agent_id}`), and Delete (`DELETE /api/v2.0/agents/{agent_id}`) on the Verifier, and deleting a registered agent (`DELETE /v2.0/agents/{agent_id}`) on the Registrar. Backend-mediated actions (Force Attest via the dashboard pipeline, Export of historical data) MUST NOT be rendered in Direct Mode. Because the dashboard audit trail (FR-042), two-person rule (FR-039), change-management integration (FR-041), and RBAC (SR-003) are backend capabilities, they MUST NOT be available (SR-032); destructive actions SHOULD require an explicit confirmation dialog, and completed operations MUST be reflected in the UI within one refresh interval.
+**Description:** In Direct Mode, the agent management operations natively supported by the Keylime APIs MUST be available as the counterpart of the standard-mode Agent Actions (FR-019): adding an agent (`POST /v2.0/agents/{agent_id}`), Reactivate (`PUT /v2.0/agents/{agent_id}/reactivate`), and Delete (`DELETE /v2.0/agents/{agent_id}`) on the Verifier, and deleting a registered agent (`DELETE /v2.0/agents/{agent_id}`) on the Registrar. Backend-mediated actions (Force Attest via the dashboard pipeline, Export of historical data) MUST NOT be rendered in Direct Mode. Because the dashboard audit trail (FR-042), two-person rule (FR-039), change-management integration (FR-041), and RBAC (SR-003) are backend capabilities, they MUST NOT be available (SR-032); destructive actions SHOULD require an explicit confirmation dialog, and completed operations MUST be reflected in the UI within one refresh interval.
 
 **Trace:** Agent Detail - Overview Panel; FR-019 (Agent Actions); SR-032 (Direct Mode Browser-Held mTLS Client Key)
 
@@ -3455,18 +3457,18 @@ Feature: Direct Mode Agent Management
     Given Direct Mode is active
     And the user has confirmed the delete dialog for agent "a1b2c3d4"
     When the user performs the Delete action
-    Then "DELETE /api/v2.0/agents/a1b2c3d4" MUST be invoked on the Verifier
+    Then "DELETE /v2.0/agents/a1b2c3d4" MUST be invoked on the Verifier
     And the fleet list MUST reflect the removal within one refresh interval
 
   Scenario: Reactivate an agent directly on the Verifier
     Given Direct Mode is active and agent "a1b2c3d4" is stopped
     When the user performs the Reactivate action
-    Then "PUT /api/v2.0/agents/a1b2c3d4" MUST be invoked on the Verifier
+    Then "PUT /v2.0/agents/a1b2c3d4/reactivate" MUST be invoked on the Verifier
 
   Scenario: Add an agent directly on the Verifier
     Given Direct Mode is active
     When the user submits a new agent "a1b2c3d4" with its enrollment attributes
-    Then "POST /api/v2.0/agents/a1b2c3d4" MUST be invoked on the Verifier
+    Then "POST /v2.0/agents/a1b2c3d4" MUST be invoked on the Verifier
     And the UI MUST reflect the agent in the fleet within one refresh interval
 
   Scenario: Delete a registered agent on the Registrar
@@ -3512,6 +3514,10 @@ Feature: Direct Mode Capability Gating
     Then an unavailable-state page MUST be shown referencing the active mode
     And no backend request MUST be attempted
 ```
+
+<!-- CHANGED: Clarified that Direct Mode gating is capability-driven so backend-dependent capabilities not yet implemented (e.g., the AI Assistant) comply trivially until their views land -->
+
+**Implementation Notes:** The gating list is capability-driven, not component-driven: each entry binds any present or future surface delivering that capability. A capability with no currently implemented view satisfies this requirement trivially until the view lands, at which point it MUST be gated per the rules above without further spec change. State display fidelity in Direct Mode relies on the full Keylime `operational_state` enumeration (SDD 3.3.3): `keylime/common/states.py` is authoritative, including the retry states.
 
 ### FR-107: Direct Mode mTLS Client Certificate Handling Without Proxy
 
