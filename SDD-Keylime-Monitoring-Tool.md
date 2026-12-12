@@ -514,10 +514,13 @@ The backend deserializer accepts both shapes transparently, enabling a single me
 | `GetQuote` | 3 | Actively attesting (healthy) |
 | `Retry` | 4 | Retrying after transient failure |
 | `ProvideV` | 5 | Providing V key to agent |
+| `ProvideVRetry` | 6 | Providing V key to agent, retrying after connection issue |
 | `Failed` | 7 | Attestation failed |
 | `Terminated` | 8 | Agent terminated by operator |
 | `InvalidQuote` | 9 | TPM quote validation failed |
 | `TenantFailed` | 10 | Tenant-initiated failure |
+
+<!-- CHANGED: Added ProvideVRetry (6) to complete the faithful port of keylime/common/states.py VALID_STATES (11 states including the retry states 4 and 6); the Direct Mode frontend client maps all of them. The FR-014 state filter keeps 8 pull-mode options: retry states are grouped under their base states (Get Quote (retry) under GetQuote, Provide V (retry) under ProvideV), and the transient Start/Saved states are not filter options -->
 
 **Push-Mode States** (Keylime v3 API, derived from `accept_attestations` flag):
 
@@ -1359,6 +1362,7 @@ ZeroMQ subscriber (NFR-006)      Verifier [revocations] webhook_url
 **Trace:** SRS FR-046, FR-096–FR-101, NFR-006, NFR-029, SR-031; Implementation -- `keylime-webtool-backend/src/services/notification_ingest.rs`, `keylime-webtool-backend/src/api/handlers/integrations.rs`
 
 <!-- CHANGED: Added Direct Mode data flow for FR-102 through FR-108 and NFR-030 -->
+<!-- CHANGED: Corrected Verifier path prefix (no /api — that prefix exists only in the dashboard backend URL space) and reactivate sub-path after frontend implementation feedback -->
 
 #### 3.5.6 Data Flow: Direct Mode (Browser to Keylime)
 
@@ -1371,8 +1375,8 @@ Browser (SPA, Direct Mode active)
     |
     +-- Polling loops (TanStack Query refetchInterval, NFR-007 pattern)
     |       |
-    |       +-- Fleet read: GET {verifierUrl}/api/v2.0/agents (FR-104)
-    |       +-- Agent detail: GET {verifierUrl}/api/v2.0/agents/{id} (FR-104)
+    |       +-- Fleet read: GET {verifierUrl}/v2.0/agents (FR-104)
+    |       +-- Agent detail: GET {verifierUrl}/v2.0/agents/{id} (FR-104)
     |       +-- Registrar read: GET {registrarUrl}/v2.0/agents[/{id}] (FR-104)
     |       +-- Health probes: light requests every 1s (FR-108)
     |
@@ -1382,9 +1386,9 @@ Browser (SPA, Direct Mode active)
     +-- KPI aggregation computed client-side (3.7.2 semantics) (FR-104)
     |
     +-- Agent management, direct calls (FR-105)
-            +-- POST {verifierUrl}/api/v2.0/agents/{id}   (add)
-            +-- PUT  {verifierUrl}/api/v2.0/agents/{id}   (reactivate)
-            +-- DELETE {verifierUrl}/api/v2.0/agents/{id} (delete)
+            +-- POST {verifierUrl}/v2.0/agents/{id}   (add)
+            +-- PUT  {verifierUrl}/v2.0/agents/{id}/reactivate   (reactivate)
+            +-- DELETE {verifierUrl}/v2.0/agents/{id} (delete)
             +-- DELETE {registrarUrl}/v2.0/agents/{id}    (registered-agent delete)
             +-- confirmation dialog before destructive operations; no audit trail
 ```
@@ -1399,9 +1403,11 @@ See Section 3.3.3 for state enumeration. The agent state machine is owned by Key
 
 | Action | Effect on Keylime |
 |--------|------------------|
-| Reactivate | `PUT /v2/agents/{id}` -- resets agent to attesting |
+| Reactivate | `PUT /v2/agents/{id}/reactivate` -- resets agent to Start for re-attestation; upstream permits reactivate from the Start, Get Quote, Get Quote (retry), Provide V, and Provide V (retry) states |
 | Stop | Pauses attestation monitoring |
 | Delete | `DELETE /v2/agents/{id}` -- removes from verifier |
+
+<!-- CHANGED: Corrected Reactivate to the upstream /reactivate sub-path per keylime/web/verifier_server.py _v2_agent_routes and APPROVED_REACTIVATE_STATES in keylime/common/states.py -->
 
 #### 3.6.2 Alert Lifecycle State Machine
 
@@ -1828,8 +1834,8 @@ Maximum 5 parallel concurrent log fetches to the Verifier API, enforced via Toki
 | FR-101 | 3.5.4, 3.5.5 | Reconciliation sweep fleet-diff extension for external deletion detection |
 | FR-102 | 3.1.4, 3.6.4, 3.8.2 | Direct segment in Settings environment toggle; persisted mode flag in localStorage; Backend URL field suppression |
 | FR-103 | 3.8.2 | `directMode`/`directVerifierUrl`/`directRegistrarUrl` localStorage keys; backend settings API and health surfaces bypassed |
-| FR-104 | 3.1.4, 3.5.6 | Direct `GET /api/v2.0/agents[/:id]` (Verifier), `GET /v2.0/agents[/:id]` (Registrar); client-side KPI computation (3.7.2); polling refresh |
-| FR-105 | 3.5.6, 3.6.1 | Direct `POST`/`PUT`/`DELETE /api/v2.0/agents/:id` (Verifier), `DELETE /v2.0/agents/:id` (Registrar); confirmation dialogs; no audit trail |
+| FR-104 | 3.1.4, 3.5.6 | Direct `GET /v2.0/agents[/:id]` (Verifier), `GET /v2.0/agents[/:id]` (Registrar); client-side KPI computation (3.7.2); polling refresh |
+| FR-105 | 3.5.6, 3.6.1 | Direct `POST`/`DELETE /v2.0/agents/:id` and `PUT /v2.0/agents/:id/reactivate` (Verifier), `DELETE /v2.0/agents/:id` (Registrar); confirmation dialogs; no audit trail |
 | FR-106 | 3.1.4, 3.5.6 | Direct Mode badge component; route-level gating of backend-dependent views with unavailable-state pages |
 | FR-107 | 3.1.4, 5.1 | Browser/OS keystore client certificate handling; no proxy; inline import guidance on certificate errors |
 | FR-108 | 3.5.6, 3.8.2 | Frontend-issued 1s health probes, error surfaces with failing URL, retry affordance, stale-data marking |
