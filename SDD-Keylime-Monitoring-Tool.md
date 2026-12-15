@@ -234,6 +234,7 @@ keylime-webtool-backend/src/
 |       +-- compliance.rs      Compliance reporting (FR-059..FR-060)
 |       +-- integrations.rs    Backend connectivity with probes (FR-057..FR-058, FR-077, FR-097)
 |       +-- performance.rs     System metrics (FR-064..FR-068)
+|       +-- metrics.rs         Prometheus /metrics endpoint and collector task (FR-063) <!-- CHANGED -->
 |       +-- settings.rs        Runtime URL and mTLS config (FR-072..FR-074)
 |       +-- auth.rs            Authentication endpoints (SR-001)
 +-- keylime/
@@ -1019,6 +1020,18 @@ All list endpoints use a standard pagination wrapper inside `data`:
     +-- GET /certificates        Get mTLS certificate config (FR-073)
     +-- PUT /certificates        Update mTLS certificate config (FR-073)
 
+```
+
+<!-- CHANGED: Added /metrics endpoint for FR-063 Prometheus scrape -->
+
+```text
+/metrics
++-- GET /                       Prometheus scrape endpoint (FR-063)
+```
+
+**/metrics Mounting Note:** The Prometheus endpoint is mounted **outside** the `/api` authentication nest because Prometheus scrapers cannot perform OIDC login flows. The endpoint is gated by the `SIEM_PROMETHEUS_ENABLED` configuration flag. A background collector task (rather than per-scrape queries) populates the metric families: attestation success rate (mode label), alert counts (severity and state labels), agent fleet size (mode label), and verifier API latency histogram, plus verifier reachability and circuit-breaker gauges. Collector errors against Keylime APIs are swallowed so a scrape never fails.
+
+```text
 /ws
 +-- GET /events                  WebSocket real-time updates (NFR-021)
 ```
@@ -1755,6 +1768,7 @@ Maximum 5 parallel concurrent log fetches to the Verifier API, enforced via Toki
 
 <!-- CHANGED: Traceability matrix updated — 3.3.11 added to FR-024, FR-034, FR-035, FR-039, FR-042, FR-047, FR-061, NFR-016, NFR-019, SR-013, SR-014, SR-015 -->
 <!-- CHANGED: Traceability matrix updated — FR-096 through FR-101, NFR-029, and SR-031 added for notification ingestion, alert alignment, and delivery -->
+<!-- CHANGED: Traceability matrix updated — FR-063 added, mapping the Prometheus /metrics scrape endpoint and its background collector to design view 3.4.3 -->
 <!-- CHANGED: Traceability matrix updated — FR-102 through FR-108, NFR-030, and SR-032 added for Direct Mode -->
 
 ### 6.1 Functional Requirements
@@ -1800,6 +1814,7 @@ Maximum 5 parallel concurrent log fetches to the Verifier API, enforced via Toki
 | FR-057 | 3.4.3, 3.7.3 | `GET /api/integrations/status` with health probes |
 | FR-059 | 3.4.3 | `GET /api/compliance/frameworks`, `/reports/:framework` |
 | FR-061 | 3.3.8, 3.3.11, 3.7.4 | `AuditRepository::append` with hash chain |
+| FR-063 | 3.4.3 | `GET /metrics` — auth-free Prometheus scrape endpoint, `SIEM_PROMETHEUS_ENABLED`-gated background collector |
 | FR-064 | 3.4.3 | `GET /api/performance/verifiers` |
 | FR-069 | 3.3.3, 3.4.3 | Agent state enumeration, `GET /api/attestations/state-machine` |
 | FR-072 | 3.3.1, 3.4.3, 3.8.1 | `Arc<RwLock<Arc<KeylimeClient>>>`, `GET/PUT /api/settings/keylime` |
