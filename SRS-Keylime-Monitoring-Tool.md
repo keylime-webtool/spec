@@ -72,9 +72,10 @@ The System transforms Keylime from a CLI-driven security tool into a visual oper
 | FR-036 | Measured boot policy management | MUST | Policy Management - Policy Editor |
 | FR-037 | Policy assignment matrix | MUST | Policy Management - Policy Editor |
 | FR-038 | Pre-update policy impact analysis | MUST | Policy Management - Impact Analysis |
-| FR-039 | Two-person rule for policy changes | MUST | Policy Management - Two-Person Rule |
-| FR-040 | *(Merged into FR-039)* | — | — |
-| FR-041 | Change management integration (ServiceNow, Jira) | MAY | Policy Management - Two-Person Rule |
+<!-- CHANGED: FR-039 removed — Admin authorization alone is sufficient for policy changes; two-person rule dropped -->
+| ~~FR-039~~ | ~~Two-person rule for policy changes~~ | ~~MUST~~ | ~~Removed — Admin permissions suffice without a second approval~~ |
+| FR-040 | *(Unused)* | — | — |
+| FR-041 | Change management integration (ServiceNow, Jira) | MAY | Policy Management - Change Management Integration |
 | FR-042 | Security audit event log with filtering | MUST | Security Audit - Event Log Dashboard |
 | FR-043 | Authorization tracking by action and identity type | MUST | Security Audit - Authorization Tracking |
 | FR-044 | Identity verification event monitoring | MUST | Security Audit - Identity Verification Events |
@@ -202,8 +203,9 @@ The System transforms Keylime from a CLI-driven security tool into a visual oper
 | SR-014 | Never display or cache raw PoP tokens | MUST | Attestation Modes - Comparative View |
 | SR-015 | Tamper-evident hash-chained audit log with RFC 3161 anchoring | MUST | Compliance - Tamper-Evident Audit Logging |
 | SR-016 | SSRF protection on webhook URLs (allowlist, block RFC 1918) | MUST | Revocation - Alert Workflow |
-| SR-017 | Two-person approval for policy changes (N-of-M quorum) | MUST | Policy Management - Two-Person Rule |
-| SR-018 | Approver cannot be the same as drafter | MUST | Policy Management - Two-Person Rule |
+<!-- CHANGED: SR-017 and SR-018 removed — Admin authorization alone is sufficient for policy changes; two-person rule dropped -->
+| ~~SR-017~~ | ~~Two-person approval for policy changes (N-of-M quorum)~~ | ~~MUST~~ | ~~Removed — Admin permissions suffice without a second approval~~ |
+| ~~SR-018~~ | ~~Approver cannot be the same as drafter~~ | ~~MUST~~ | ~~Removed — Admin permissions suffice without a second approval~~ |
 | SR-019 | Multi-tenancy isolation (cross-tenant data never mixed) | MUST | Dashboard RBAC - Multi-Tenancy |
 | SR-020 | Data classification enforcement (SECRET, CONFIDENTIAL, INTERNAL) | MUST | Threat Model - Data Classification |
 | SR-021 | Write operations blocked at proxy for non-Admin roles | MUST | Dashboard RBAC - Role Definitions |
@@ -212,7 +214,8 @@ The System transforms Keylime from a CLI-driven security tool into a visual oper
 | SR-024 | Signed cache entries with TTLs to mitigate cache poisoning | MUST | Threat Model - Threat Catalog |
 | SR-025 | Identity alert on TPM key change during re-registration | MUST | Security Audit - Identity Verification Events |
 | SR-026 | Audit log minimum retention of 1 year for compliance | MUST | Compliance - Tamper-Evident Audit Logging |
-| SR-027 | Emergency bypass with break-glass audit trail | MUST | Policy Management - Two-Person Rule |
+<!-- CHANGED: SR-027 removed — emergency bypass existed solely to skip the removed two-person workflow -->
+| ~~SR-027~~ | ~~Emergency bypass with break-glass audit trail~~ | ~~MUST~~ | ~~Removed — two-person rule removed; Admin permissions suffice~~ |
 | SR-028 | Configurable idle session timeout | MUST | Dashboard Authentication - User Identity |
 | SR-029 | Rate limiting on dashboard session creation endpoint | MUST | Attestation Modes - Comparative View |
 | SR-030 | PAM authentication replaces OIDC/JWT in Cockpit deployment mode | MUST | Cockpit Plugin - Authentication |
@@ -1073,12 +1076,12 @@ Feature: Policy Rollback from Incident
     Then the System SHOULD revert "production-v2" to its previous version
     And the rollback MUST be recorded in the audit log
 
-  Scenario: Rollback subject to two-person rule
+  Scenario: Admin applies rollback directly
     Given an incident suggests policy rollback
-    And the two-person rule is enforced for policy changes
-    When Admin A clicks "Rollback Policy"
-    Then the rollback MUST be submitted as a draft requiring approval from Admin B
-    And the System MUST NOT apply the rollback without a second approver
+    And the user has the Admin role
+    When the Admin clicks "Rollback Policy"
+    Then the System SHOULD apply the rollback without requiring a second approval
+    And the rollback MUST be recorded in the audit log
 ```
 
 ### FR-029: Push Mode (v3 API) Attestation Analytics
@@ -1348,55 +1351,16 @@ Feature: Policy Impact Analysis
     And the "Submit for Approval" action MUST be disabled
 ```
 
-### FR-039: Two-Person Rule for Policy Changes
+<!-- CHANGED: FR-039 removed — a user with Admin permissions may perform any operation, including policy changes, without a second approval -->
+### ~~FR-039: Two-Person Rule for Policy Changes~~ (Removed)
 
-**Description:** The System MUST enforce a two-person approval workflow for policy changes. Admin A drafts the policy change, the System runs impact analysis automatically, and Admin B (a different user) reviews and approves. The System MUST support configurable quorum (e.g., 2-of-3, 3-of-5). The approver MUST NOT be the same user as the drafter. Approval requests MUST have a configurable time-limited window (default: 24 hours) after which they expire and revert to Draft state.
-
-**Trace:** Policy Management - Two-Person Rule
-
-```gherkin
-Feature: Two-Person Policy Approval
-
-  Scenario: Policy change requires different approver
-    Given Admin A drafts a change to IMA policy "production-v2"
-    And the System runs impact analysis automatically
-    When Admin A attempts to approve their own policy change
-    Then the System MUST reject the approval
-    And the System MUST display an error indicating the approver cannot be the drafter
-
-  Scenario: Approval window expiry
-    Given Admin A submitted a policy change for review
-    And 24 hours have elapsed without approval
-    When Admin B attempts to approve the change
-    Then the System MUST reject the approval as expired
-    And the policy change MUST revert to Draft state
-
-  Scenario: Successful two-person approval
-    Given Admin A drafts a policy change
-    And Admin B reviews and approves the change within 24 hours
-    When the approval is recorded
-    Then the System MUST automatically push the policy to the Verifier
-    And the audit log MUST record both the drafter and approver identities
-
-  Scenario: Configure approval window duration
-    Given the Admin configures the approval window to 48 hours
-    When Admin A submits a policy change for review
-    Then the approval window MUST expire after 48 hours instead of the default 24 hours
-    And the pending change MUST display the configured expiry time
-
-  Scenario: Single admin cannot approve policy changes
-    Given there is only one Admin user in the system
-    When Admin A drafts a policy change
-    Then the System MUST allow the draft to be submitted for approval
-    And the System MUST display a warning that no other approver is available
-    And the policy change MUST remain in "Pending Approval" until a second Admin is created
-```
+**Status:** Removed. The two-person approval workflow, configurable quorum, drafter-approver separation, and approval-window expiry are no longer required. A user with Admin permissions (SR-003, SR-021) is sufficient to draft, approve, and apply any policy change without a second approval. Every applied change MUST still be recorded in the audit log (FR-042). Optional gating via external change-management systems remains available under FR-041.
 
 ### FR-041: Change Management Integration
 
-**Description:** The System MAY integrate with external change management systems. Integration options MUST include: optionally gating policy push on ServiceNow Change Request approval, auto-creating Jira tickets for policy review, linking CR numbers in the audit log, and supporting emergency bypass with break-glass audit.
+**Description:** The System MAY integrate with external change management systems. Integration options MUST include: optionally gating policy push on ServiceNow Change Request approval, auto-creating Jira tickets for policy review, and linking CR numbers in the audit log.
 
-**Trace:** Policy Management - Two-Person Rule
+**Trace:** Policy Management - Change Management Integration
 
 ```gherkin
 Feature: Change Management Integration
@@ -1950,7 +1914,7 @@ Feature: Tamper-Evident Audit Logging
 
 ### FR-062: Incident Response Ticketing Integration
 
-**Description:** The System SHOULD integrate with enterprise incident response and ticketing systems: ServiceNow (incident + change request), Jira (issue auto-creation), PagerDuty (alert routing), and OpsGenie (on-call escalation). Integration MUST support bidirectional status sync. Change management (ITSM) SHOULD gate policy changes on an approved change request. Emergency bypass MUST include a break-glass audit trail. Automated remediation SHOULD support: network quarantine via NAC integration, agent isolation, re-provisioning workflow triggers, configurable playbooks per failure type, and manual approval gate for destructive actions.
+**Description:** The System SHOULD integrate with enterprise incident response and ticketing systems: ServiceNow (incident + change request), Jira (issue auto-creation), PagerDuty (alert routing), and OpsGenie (on-call escalation). Integration MUST support bidirectional status sync. Change management (ITSM) SHOULD gate policy changes on an approved change request. Automated remediation SHOULD support: network quarantine via NAC integration, agent isolation, re-provisioning workflow triggers, configurable playbooks per failure type, and manual approval gate for destructive actions.
 
 **Trace:** Incident Response - Integration
 
@@ -3446,7 +3410,7 @@ Feature: Direct Mode Fleet and Agent Reads
 
 ### FR-105: Direct Mode Agent Management Operations
 
-**Description:** In Direct Mode, the agent management operations natively supported by the Keylime APIs MUST be available as the counterpart of the standard-mode Agent Actions (FR-019): adding an agent (`POST /v2.0/agents/{agent_id}`), Reactivate (`PUT /v2.0/agents/{agent_id}/reactivate`), and Delete (`DELETE /v2.0/agents/{agent_id}`) on the Verifier, and deleting a registered agent (`DELETE /v2.0/agents/{agent_id}`) on the Registrar. Backend-mediated actions (Force Attest via the dashboard pipeline, Export of historical data) MUST NOT be rendered in Direct Mode. Because the dashboard audit trail (FR-042), two-person rule (FR-039), change-management integration (FR-041), and RBAC (SR-003) are backend capabilities, they MUST NOT be available (SR-032); destructive actions SHOULD require an explicit confirmation dialog, and completed operations MUST be reflected in the UI within one refresh interval.
+**Description:** In Direct Mode, the agent management operations natively supported by the Keylime APIs MUST be available as the counterpart of the standard-mode Agent Actions (FR-019): adding an agent (`POST /v2.0/agents/{agent_id}`), Reactivate (`PUT /v2.0/agents/{agent_id}/reactivate`), and Delete (`DELETE /v2.0/agents/{agent_id}`) on the Verifier, and deleting a registered agent (`DELETE /v2.0/agents/{agent_id}`) on the Registrar. Backend-mediated actions (Force Attest via the dashboard pipeline, Export of historical data) MUST NOT be rendered in Direct Mode. Because the dashboard audit trail (FR-042), change-management integration (FR-041), and RBAC (SR-003) are backend capabilities, they MUST NOT be available (SR-032); destructive actions SHOULD require an explicit confirmation dialog, and completed operations MUST be reflected in the UI within one refresh interval.
 
 **Trace:** Agent Detail - Overview Panel; FR-019 (Agent Actions); SR-032 (Direct Mode Browser-Held mTLS Client Key)
 
@@ -3490,7 +3454,7 @@ Feature: Direct Mode Agent Management
 
 ### FR-106: Direct Mode Capability Gating and Persistent Mode Indicator
 
-**Description:** While Direct Mode is active, the UI MUST display a persistent indicator that Direct Mode is active. Views requiring backend persistence, ingestion, or integrations — attestation history and analytics (FR-024, FR-030 through FR-032), background attestation recording (FR-087), revocation ingestion and alert lifecycle (FR-046 through FR-049, FR-096 through FR-100), policy management (FR-033 through FR-039), audit log (FR-042), compliance and integrations (FR-059 through FR-063), and the AI Assistant (FR-071) — MUST be either hidden from navigation or rendered as explicitly unavailable with an explanation referencing the active mode. Navigation to a gated view (including deep links) MUST NOT trigger any backend request.
+**Description:** While Direct Mode is active, the UI MUST display a persistent indicator that Direct Mode is active. Views requiring backend persistence, ingestion, or integrations — attestation history and analytics (FR-024, FR-030 through FR-032), background attestation recording (FR-087), revocation ingestion and alert lifecycle (FR-046 through FR-049, FR-096 through FR-100), policy management (FR-033 through FR-038), audit log (FR-042), compliance and integrations (FR-059 through FR-063), and the AI Assistant (FR-071) — MUST be either hidden from navigation or rendered as explicitly unavailable with an explanation referencing the active mode. Navigation to a gated view (including deep links) MUST NOT trigger any backend request.
 
 **Trace:** Dashboard - Navigation Structure; NFR-016 (Graceful Degradation)
 
@@ -4106,7 +4070,7 @@ Feature: AI Assistant Query Performance and Rate Limiting
 
 ### NFR-025: Zero-Configuration Development Setup with Storage Backend Portability
 
-**Description:** The System MUST run with no database or cache configuration by defaulting to volatile in-memory storage for both data and cache. When the `DATABASE_URL` environment variable is set to a `sqlite:` scheme, the System MUST use SQLite as the persistent storage backend, creating the schema automatically via `CREATE TABLE IF NOT EXISTS` with no external migration tooling required. When `DATABASE_URL` is set to a `postgres:` scheme, the System MUST use TimescaleDB as the persistent storage backend. When `REDIS_URL` is set, the System MUST use Redis as the cache backend; otherwise it MUST fall back to an in-memory cache. All storage behavior — including security invariants such as audit hash chaining (SR-015) and two-person policy approval (SR-018) — MUST be enforced identically across all backends via the hexagonal repository abstraction.
+**Description:** The System MUST run with no database or cache configuration by defaulting to volatile in-memory storage for both data and cache. When the `DATABASE_URL` environment variable is set to a `sqlite:` scheme, the System MUST use SQLite as the persistent storage backend, creating the schema automatically via `CREATE TABLE IF NOT EXISTS` with no external migration tooling required. When `DATABASE_URL` is set to a `postgres:` scheme, the System MUST use TimescaleDB as the persistent storage backend. When `REDIS_URL` is set, the System MUST use Redis as the cache backend; otherwise it MUST fall back to an in-memory cache. All storage behavior — including security invariants such as audit hash chaining (SR-015) — MUST be enforced identically across all backends via the hexagonal repository abstraction.
 
 SQLite MUST enable WAL mode for concurrent read access. SQLite MUST store JSON payloads as TEXT columns. The System MUST NOT require any manual schema migration steps for the SQLite backend.
 
@@ -4169,11 +4133,6 @@ Feature: Zero-Configuration Development Setup
     When an audit event is recorded
     Then the audit entry MUST include the SHA-256 hash of the previous entry
     And the hash chain MUST be verifiable from the root anchor
-
-  Scenario: Two-person policy approval enforced on SQLite backend
-    Given the System is running with a SQLite storage backend
-    When Admin A drafts a policy change and attempts to approve it
-    Then the System MUST reject the self-approval with "self-approval not permitted"
 ```
 
 ### NFR-026: PatternFly 6 Visual Consistency with Cockpit Core Pages
@@ -4715,43 +4674,14 @@ Feature: SSRF Protection
     Then the webhook configuration MUST be accepted
 ```
 
-### SR-017: Two-Person Approval for Policy Changes
+<!-- CHANGED: SR-017 and SR-018 removed — a user with Admin permissions may perform any operation without a second approval -->
+### ~~SR-017: Two-Person Approval for Policy Changes~~ (Removed)
 
-**Description:** The System MUST enforce a two-person approval workflow for all policy changes. This is a security requirement that mirrors FR-039 to ensure policy modifications cannot be unilaterally applied by a single administrator.
+**Status:** Removed. The two-person approval workflow for policy changes is no longer required. A user with Admin permissions (SR-003, SR-021) MAY draft, approve, and apply policy changes without a second approval. All applied changes MUST still be recorded in the tamper-evident audit log (FR-042, SR-015).
 
-**Trace:** Policy Management - Two-Person Rule
+### ~~SR-018: Drafter Cannot Self-Approve~~ (Removed)
 
-```gherkin
-Feature: Two-Person Policy Approval Security
-
-  Scenario: Policy change without approval blocked
-    Given Admin A drafts and saves a policy change
-    When Admin A attempts to push the policy to the Verifier without approval
-    Then the System MUST block the push
-    And the audit log MUST record the blocked attempt
-```
-
-### SR-018: Drafter Cannot Self-Approve
-
-**Description:** The System MUST enforce that the approver of a policy change MUST NOT be the same user as the drafter. This separation of duties is a critical security control. The drafter-identity check MUST be implemented in the repository abstraction layer and enforced identically across all storage backends (TimescaleDB, SQLite, in-memory). No storage backend MAY bypass or weaken the two-person approval invariant (NFR-025).
-
-**Trace:** Policy Management - Two-Person Rule; Technical Architecture - Repository Abstraction
-
-```gherkin
-Feature: Drafter Cannot Self-Approve
-
-  Scenario: Same user attempts draft and approval
-    Given Admin A drafted a policy change
-    When Admin A attempts to approve the same change
-    Then the System MUST reject the approval with "self-approval not permitted"
-    And the audit log MUST record the rejected self-approval attempt
-
-  Scenario: Self-approval rejected on non-production storage backend
-    Given the System is running with a SQLite or in-memory storage backend
-    And Admin A drafted a policy change
-    When Admin A attempts to approve the same change
-    Then the System MUST reject the approval with "self-approval not permitted"
-```
+**Status:** Removed. The drafter-approver separation of duties is no longer required. An Admin MAY approve their own policy changes. Policy write operations remain restricted to the Admin role via RBAC (SR-003) and proxy-layer write blocking (SR-021), and every applied change MUST be recorded in the audit log (FR-042).
 
 ### SR-019: Multi-Tenancy Isolation
 
@@ -4915,28 +4845,10 @@ Feature: Audit Log Retention
     Then the System MUST reject the request with "retention policy violation"
 ```
 
-### SR-027: Emergency Bypass with Break-Glass Audit
+<!-- CHANGED: SR-027 removed — emergency bypass existed solely to skip the removed two-person approval workflow -->
+### ~~SR-027: Emergency Bypass with Break-Glass Audit~~ (Removed)
 
-**Description:** The System MUST support an emergency bypass mechanism that allows policy changes to skip the two-person approval workflow. Emergency bypass MUST require break-glass authentication and MUST produce a detailed audit trail including: who invoked the bypass, why (free-text justification), what action was taken, and timestamp.
-
-**Trace:** Policy Management - Two-Person Rule
-
-```gherkin
-Feature: Emergency Bypass with Break-Glass Audit
-
-  Scenario: Emergency bypass for critical policy rollback
-    Given a critical incident requires immediate policy rollback
-    And the two-person rule is enforced
-    When Admin A invokes the emergency bypass with justification "critical production incident"
-    Then the policy change MUST be applied without a second approver
-    And the audit log MUST record the bypass with: actor, justification, action, and timestamp
-    And a CRITICAL alert MUST be raised: "Break-glass bypass invoked"
-
-  Scenario: Break-glass without justification rejected
-    Given Admin A invokes the emergency bypass
-    When no justification text is provided
-    Then the System MUST reject the bypass with "justification required for emergency bypass"
-```
+**Status:** Removed. The emergency bypass mechanism existed solely to skip the two-person approval workflow, which has been removed (FR-039, SR-017, SR-018). A user with Admin permissions MAY apply policy changes directly; each applied change MUST still be recorded in the tamper-evident audit log (FR-042, SR-015).
 
 ### SR-028: Configurable Idle Session Timeout
 
