@@ -942,9 +942,9 @@ All list endpoints use a standard pagination wrapper inside `data`:
 +-- /agents
 |   +-- GET /                    List agents, paginated + filtered (FR-012, FR-013, FR-014)
 |   +-- GET /search              Global search by UUID/IP (FR-004)
-|   +-- POST /bulk               Bulk operations (FR-016)
+|   +-- POST /bulk               Bulk operations (FR-016; bulk delete supports chained Registrar registration removal, FR-109)
 |   +-- GET /:id                 Agent detail (FR-018)
-|   +-- POST /:id/actions/:act   Agent actions (FR-019)
+|   +-- POST /:id/actions/:act   Agent actions (FR-019; delete action accepts `remove_registration` flag chaining the Registrar deletion, FR-109)
 |   +-- GET /:id/timeline        Attestation timeline (FR-020)
 |   +-- GET /:id/ima-log         IMA log entries (FR-020)
 |   +-- GET /:id/boot-log        Boot log entries (FR-020)
@@ -1402,12 +1402,14 @@ Browser (SPA, Direct Mode active)
     +-- Agent management, direct calls (FR-105)
             +-- POST {verifierUrl}/v2.0/agents/{id}   (add)
             +-- PUT  {verifierUrl}/v2.0/agents/{id}/reactivate   (reactivate)
-            +-- DELETE {verifierUrl}/v2.0/agents/{id} (delete)
-            +-- DELETE {registrarUrl}/v2.0/agents/{id}    (registered-agent delete)
+            +-- DELETE {verifierUrl}/v2.0/agents/{id} (delete; when the FR-109 chained
+            |       option is checked, followed by the Registrar delete below)
+            +-- DELETE {registrarUrl}/v2.0/agents/{id}    (registered-agent delete; standalone
+                    action or chained step after the Verifier delete, FR-109)
             +-- confirmation dialog before destructive operations; no audit trail
 ```
 
-**Trace:** SRS FR-102, FR-103, FR-104, FR-105, FR-107, FR-108, NFR-030, SR-032; Implementation -- `keylime-webtool-frontend/src/` (direct-mode API client, settings store, mode indicator)
+**Trace:** SRS FR-102, FR-103, FR-104, FR-105, FR-107, FR-108, FR-109, NFR-030, SR-032; Implementation -- `keylime-webtool-frontend/src/` (direct-mode API client, settings store, mode indicator)
 
 ### 3.6 State Dynamics View
 
@@ -1419,9 +1421,13 @@ See Section 3.3.3 for state enumeration. The agent state machine is owned by Key
 |--------|------------------|
 | Reactivate | `PUT /v2/agents/{id}/reactivate` -- resets agent to Start for re-attestation; upstream permits reactivate from the Start, Get Quote, Get Quote (retry), Provide V, and Provide V (retry) states |
 | Stop | Pauses attestation monitoring |
-| Delete | `DELETE /v2/agents/{id}` -- removes from verifier |
+| Delete | `DELETE /v2/agents/{id}` -- removes from verifier; when the FR-109 chained option is checked, followed by `DELETE /v2/agents/{id}` on the Registrar (registration removal) |
 
 <!-- CHANGED: Corrected Reactivate to the upstream /reactivate sub-path per keylime/web/verifier_server.py _v2_agent_routes and APPROVED_REACTIVATE_STATES in keylime/common/states.py -->
+
+<!-- CHANGED: Added FR-109 chained delete to the Delete row — the delete confirmation dialog offers an optional Registrar registration removal; the backend delete action handler chains `DELETE {registrarUrl}/v2/agents/{id}` after the Verifier deletion when the `remove_registration` flag is set. Registrar 404 is an idempotent no-op; Registrar failure does not roll back the Verifier deletion and surfaces a warning with retry. Both deletions produce separate audit entries (FR-042) in standard mode; in Direct Mode the frontend issues both calls directly (FR-105) with no audit trail (SR-032). Default remains verifier-only, matching upstream keylime_tenant -c delete semantics. -->
+
+**Chained Delete Ordering (FR-109):** The Verifier deletion is always executed first and the Registrar deletion second, because the Registrar registration is only redundant once the agent no longer exists in the Verifier. The two deletions are not transactional: a Registrar deletion failure leaves the Verifier deletion in place (Keylime offers no rollback API), so the failure is surfaced as a warning with a retry affordance targeting the remaining registration.
 
 #### 3.6.2 Alert Lifecycle State Machine
 
@@ -1751,7 +1757,7 @@ Maximum 5 parallel concurrent log fetches to the Verifier API, enforced via Toki
 | Cockpit isolation | Plugin runs in Cockpit iframe; no cross-plugin shared state | NFR-027 |
 | Direct Mode transport | Browser → Keylime mTLS with browser-held client certificate; no proxy component; no dashboard-originated traffic | SR-004, SR-032, FR-107 |
 | Direct Mode access control | Keylime client-certificate authorization is the sole boundary; no OIDC/JWT/RBAC/session surfaces rendered; production-only (no mock) | SR-032, FR-102, FR-106 |
-| Direct Mode risk acceptance | Workstation-held client key documented as scoped SR-005 deviation; confined to controlled environments (NFR-012); destructive actions confirmed client-side, no audit trail | SR-032, SR-005, FR-105 |
+| Direct Mode risk acceptance | Workstation-held client key documented as scoped SR-005 deviation; confined to controlled environments (NFR-012); destructive actions (including the FR-109 chained Registrar registration removal) confirmed client-side, no audit trail | SR-032, SR-005, FR-105, FR-109 |
 
 ### 5.2 Performance Overlay
 
@@ -1859,6 +1865,9 @@ Maximum 5 parallel concurrent log fetches to the Verifier API, enforced via Toki
 | FR-106 | 3.1.4, 3.5.6 | Direct Mode badge component; route-level gating of backend-dependent views with unavailable-state pages |
 | FR-107 | 3.1.4, 5.1 | Browser/OS keystore client certificate handling; no proxy; inline import guidance on certificate errors |
 | FR-108 | 3.5.6, 3.8.2 | Frontend-issued 1s health probes, error surfaces with failing URL, retry affordance, stale-data marking |
+| FR-109 | 3.4.3, 3.5.6, 3.6.1 | Delete confirmation dialog checkbox (default unchecked); `remove_registration` flag on `POST /api/agents/:id/actions/delete` and `POST /api/agents/bulk`; backend chains `DELETE {registrarUrl}/v2/agents/:id` after the Verifier delete (frontend-issued in Direct Mode); Registrar 404 idempotent no-op; failure warning with retry, no Verifier rollback; separate audit entries per deletion |
+
+<!-- CHANGED: Added FR-109 row for chained delete with optional Registrar registration removal -->
 
 ### 6.2 Non-Functional Requirements
 
