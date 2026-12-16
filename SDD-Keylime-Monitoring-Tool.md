@@ -227,7 +227,7 @@ keylime-webtool-backend/src/
 |       +-- kpis.rs            Fleet KPI aggregation (FR-001)
 |       +-- agents.rs          Agent CRUD and detail (FR-012..FR-023)
 |       +-- attestations.rs    Attestation analytics (FR-024..FR-032)
-|       +-- policies.rs        Policy management (FR-033..FR-039)
+|       +-- policies.rs        Policy management (FR-033..FR-038)
 |       +-- certificates.rs    Certificate lifecycle (FR-050..FR-053)
 |       +-- alerts.rs          Alert lifecycle (FR-047..FR-049)
 |       +-- audit.rs           Audit log queries (FR-042..FR-044)
@@ -319,7 +319,7 @@ keylime-webtool-frontend/src/
     +-- Dashboard/             Fleet overview with KPIs, charts, fallback KPIs (FR-001)
     +-- Agents/                Agent list with error state, detail with timeline (FR-012..FR-023)
     +-- Attestations/          Attestation analytics (FR-024..FR-032)
-    +-- Policies/              Policy management with linked agent counts (FR-033..FR-039)
+    +-- Policies/              Policy management with linked agent counts (FR-033..FR-038)
     +-- Certificates/          Certificate lifecycle (FR-050..FR-053)
     +-- Alerts/                Alert dashboard (FR-047..FR-049)
     +-- Performance/           System metrics (FR-064..FR-068)
@@ -685,15 +685,16 @@ Each stage includes `duration_ms` (null if not reached).
 | `updated_by` | string | Last editor identity | FR-043 |
 | `content` | string? | Policy content (detail only) | FR-034 |
 
+<!-- CHANGED: Approval workflow states reworded — two-person rule removed; Admin authorization alone suffices; PendingApproval/Approved remain only for optional change-management gating (FR-041) -->
 **Approval Workflow States:**
 
 | State | Description |
 |-------|-------------|
 | `Draft` | Policy created or modified, not yet submitted |
-| `PendingApproval` | Submitted for two-person review (FR-039) |
-| `Approved` | Approved by a different user than drafter (SR-018) |
+| `PendingApproval` | Submitted for optional change-management gating (FR-041) |
+| `Approved` | Approved for deployment; any Admin (including the drafter) MAY approve |
 | `Rejected` | Approval denied |
-| `Expired` | Approval window expired without action |
+| `Expired` | Gating window expired without action |
 
 **Trace:** Implementation -- `keylime-webtool-backend/src/models/policy.rs`
 
@@ -818,7 +819,7 @@ pub trait PolicyRepository: Send + Sync {
 }
 ```
 
-The `approve` method enforces SR-018 (drafter != approver) as a precondition. The implementation MUST reject self-approval and return an error.
+The `approve` method requires the caller to hold the Admin role (SR-003, SR-021). The drafter MAY approve their own change; no second approval is required. Approvals and applied changes MUST be recorded in the audit log (FR-042).
 
 ```rust
 #[async_trait]
@@ -968,7 +969,7 @@ All list endpoints use a standard pagination wrapper inside `data`:
 |   +-- GET /                    List policies (FR-033)
 |   +-- POST /                   Create policy (FR-034)
 |   +-- GET /assignment-matrix   Policy assignments (FR-037)
-|   +-- POST /changes/:id/approve  Two-person approval (FR-039)
+|   +-- POST /changes/:id/approve  Policy approval (optional change-management gating, FR-041)
 |   +-- GET /:id                 Policy detail (FR-034)
 |   +-- PUT /:id                 Update policy (FR-034)
 |   +-- DELETE /:id              Delete policy (FR-034)
@@ -1448,19 +1449,22 @@ New --> Acknowledged --> UnderInvestigation --> Resolved
 
 **Trace:** Implementation -- `keylime-webtool-backend/src/models/alert_store.rs`
 
+<!-- CHANGED: Policy approval lifecycle reworded — two-person rule removed; Admin authorization alone suffices; approval states remain only for optional change-management gating (FR-041) -->
 #### 3.6.3 Policy Approval Lifecycle
+
+With the two-person rule removed, an Admin applies policy changes directly. The approval states below exist only when optional external change-management gating (FR-041) is enabled; otherwise the lifecycle collapses to `Draft --> Applied`.
 
 ```text
 Draft --> PendingApproval --> Approved --> Applied
                 |
                 +----------> Rejected
                 |
-                +----------> Expired (time-limited window)
+                +----------> Expired (change-management gating window)
 ```
 
-**Constraint (SR-018):** The approver MUST NOT be the same identity as the drafter.
+**Constraint (SR-003, SR-021):** Only the Admin role MAY submit, approve, or apply a policy change. Any Admin — including the drafter — MAY approve; no second approval is required.
 
-**Trace:** SRS FR-039, SR-017, SR-018
+**Trace:** SRS FR-041, SR-003, SR-021
 
 #### 3.6.4 Connection Mode State Machine
 
@@ -1735,7 +1739,7 @@ Maximum 5 parallel concurrent log fetches to the Verifier API, enforced via Toki
 | Data minimization | Never cache/store raw TPM quotes, IMA logs, PoP tokens; repository traits (3.3.11) exclude these types from method signatures | SR-013, SR-014 |
 | Audit integrity | SHA-256 hash chain with optional RFC 3161 anchoring | SR-015 |
 | SSRF protection | Webhook URL allowlist, block RFC 1918 addresses | SR-016 |
-| Two-person rule | Drafter != Approver enforcement | SR-017, SR-018 |
+| Policy authorization | Admin-only policy write/approve via RBAC and proxy write blocking; no second approval required | SR-003, SR-021 |
 | Multi-tenancy | `tenant_id` in JWT claims, cross-tenant isolation | SR-019 |
 | Cache integrity | Signed cache entries with TTLs | SR-024 |
 | Re-registration alert | TPM key change detection via `regcount` | SR-025 |
@@ -1804,7 +1808,8 @@ Maximum 5 parallel concurrent log fetches to the Verifier API, enforced via Toki
 | FR-035 | 3.3.11, 3.4.3 | `PolicyRepository::list_versions/diff/rollback` |
 | FR-037 | 3.4.3 | `GET /api/policies/assignment-matrix` |
 | FR-038 | 3.4.3 | `POST /api/policies/:id/impact` |
-| FR-039 | 3.3.11, 3.4.3, 3.6.3 | `PolicyRepository::approve`, two-person rule enforcement |
+<!-- CHANGED: FR-039 removed from traceability — two-person rule dropped; Admin authorization suffices -->
+| ~~FR-039~~ | — | ~~Removed — Admin authorization suffices; approval states remain only for optional change-management gating (FR-041)~~ |
 | FR-042 | 3.3.8, 3.3.11, 3.4.3 | `AuditRepository` trait, audit entry model, `GET /api/audit-log` |
 | FR-047 | 3.3.4, 3.3.11, 3.6.2 | `AlertRepository` trait, alert lifecycle state machine |
 | FR-050 | 3.3.5, 3.4.3 | Certificate model, `GET /api/certificates` |
