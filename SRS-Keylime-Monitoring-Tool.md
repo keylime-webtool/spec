@@ -143,8 +143,11 @@ The System transforms Keylime from a CLI-driven security tool into a visual oper
 | FR-106 | Direct Mode capability gating with persistent mode indicator | MUST | Dashboard - Navigation Structure |
 | FR-107 | Direct Mode mTLS client certificate handling without proxy (browser/OS keystore) | MUST | Security - mTLS |
 | FR-108 | Direct Mode Verifier/Registrar reachability, error handling, and stale-data marking | MUST | Integration Status - Backend Connectivity |
+| FR-109 | Chained delete: optional Registrar registration removal offered in the delete confirmation dialog | MUST | Agent Detail - Overview Panel |
 
 <!-- CHANGED: Added FR-102 through FR-108 for Direct Mode — backend-less frontend operating directly against Verifier/Registrar APIs -->
+
+<!-- CHANGED: Added FR-109 for chained delete — the delete confirmation dialog offers an optional Registrar registration removal step, mirroring the separate delete/regdelete semantics of upstream keylime_tenant -->
 
 ### 2.2 Non-Functional Requirements
 
@@ -690,7 +693,7 @@ Feature: CIDR IP Filtering
 
 ### FR-016: Bulk Operations
 
-**Description:** The System MUST support selecting multiple agents via checkboxes and performing bulk operations: Reactivate (resume monitoring), Stop (pause monitoring), Delete (remove from verifier), Reassign Policy (change IMA/MB policy), and Export (download agent data as CSV).
+**Description:** The System MUST support selecting multiple agents via checkboxes and performing bulk operations: Reactivate (resume monitoring), Stop (pause monitoring), Delete (remove from verifier; the confirmation dialog MUST offer the optional chained Registrar registration removal defined in FR-109), Reassign Policy (change IMA/MB policy), and Export (download agent data as CSV).
 
 **Trace:** Agent Fleet - Filtering and Search
 
@@ -764,7 +767,7 @@ Feature: Agent Detail View
 
 ### FR-019: Agent Actions
 
-**Description:** The System MUST provide the following actions on an individual agent detail page: Reactivate (resume monitoring), Stop (pause monitoring), Delete (remove from verifier), Force Attest (trigger immediate attestation), View Quotes (display raw TPM quote data), and Export (download agent data). Actions MUST be restricted by RBAC role.
+**Description:** The System MUST provide the following actions on an individual agent detail page: Reactivate (resume monitoring), Stop (pause monitoring), Delete (remove from verifier; the confirmation dialog MUST offer the optional chained Registrar registration removal defined in FR-109), Force Attest (trigger immediate attestation), View Quotes (display raw TPM quote data), and Export (download agent data). Actions MUST be restricted by RBAC role.
 
 **Trace:** Agent Detail - Overview Panel
 
@@ -793,7 +796,7 @@ Feature: Agent Detail Actions
     And the agent state MUST remain unchanged
 ```
 
-> **Direct Mode Note:** In Direct Mode these actions are performed directly against the Keylime APIs (FR-105): Reactivate and Delete invoke the Verifier, adding an agent and deleting the Registrar registration are supported, and Export is limited to data derivable from live Verifier/Registrar responses. RBAC restrictions (SR-003) do not apply (SR-032); destructive actions SHOULD require confirmation because no dashboard audit trail (FR-042) exists in this mode.
+> **Direct Mode Note:** In Direct Mode these actions are performed directly against the Keylime APIs (FR-105): Reactivate and Delete invoke the Verifier, adding an agent and deleting the Registrar registration are supported, and Delete additionally chains the Registrar registration deletion when the FR-109 option is checked. Export is limited to data derivable from live Verifier/Registrar responses. RBAC restrictions (SR-003) do not apply (SR-032); destructive actions SHOULD require confirmation because no dashboard audit trail (FR-042) exists in this mode.
 
 ### FR-020: Agent Detail Six-Tab Deep-Dive
 
@@ -3410,7 +3413,7 @@ Feature: Direct Mode Fleet and Agent Reads
 
 ### FR-105: Direct Mode Agent Management Operations
 
-**Description:** In Direct Mode, the agent management operations natively supported by the Keylime APIs MUST be available as the counterpart of the standard-mode Agent Actions (FR-019): adding an agent (`POST /v2.0/agents/{agent_id}`), Reactivate (`PUT /v2.0/agents/{agent_id}/reactivate`), and Delete (`DELETE /v2.0/agents/{agent_id}`) on the Verifier, and deleting a registered agent (`DELETE /v2.0/agents/{agent_id}`) on the Registrar. Backend-mediated actions (Force Attest via the dashboard pipeline, Export of historical data) MUST NOT be rendered in Direct Mode. Because the dashboard audit trail (FR-042), change-management integration (FR-041), and RBAC (SR-003) are backend capabilities, they MUST NOT be available (SR-032); destructive actions SHOULD require an explicit confirmation dialog, and completed operations MUST be reflected in the UI within one refresh interval.
+**Description:** In Direct Mode, the agent management operations natively supported by the Keylime APIs MUST be available as the counterpart of the standard-mode Agent Actions (FR-019): adding an agent (`POST /v2.0/agents/{agent_id}`), Reactivate (`PUT /v2.0/agents/{agent_id}/reactivate`), and Delete (`DELETE /v2.0/agents/{agent_id}`) on the Verifier, and deleting a registered agent (`DELETE /v2.0/agents/{agent_id}`) on the Registrar. The delete confirmation dialog MUST include the FR-109 chained Registrar registration removal option; when checked, the frontend MUST issue the Verifier deletion first and the Registrar deletion second, directly and without an audit entry (SR-032). Backend-mediated actions (Force Attest via the dashboard pipeline, Export of historical data) MUST NOT be rendered in Direct Mode. Because the dashboard audit trail (FR-042), change-management integration (FR-041), and RBAC (SR-003) are backend capabilities, they MUST NOT be available (SR-032); destructive actions SHOULD require an explicit confirmation dialog, and completed operations MUST be reflected in the UI within one refresh interval.
 
 **Trace:** Agent Detail - Overview Panel; FR-019 (Agent Actions); SR-032 (Direct Mode Browser-Held mTLS Client Key)
 
@@ -3536,6 +3539,68 @@ Feature: Direct Mode Reachability and Error Handling
     When the Verifier becomes reachable again
     Then the status MUST return to UP within 1 second
     And the stale markings MUST clear with the next successful fetch
+```
+
+<!-- CHANGED: Added FR-109 for chained delete — the delete confirmation dialog offers an optional Registrar registration removal step; previously Delete removed the agent from the Verifier only, leaving the Registrar registration behind (matching upstream keylime_tenant -c delete), with no way to remove it from the dashboard -->
+
+### FR-109: Chained Delete with Optional Registrar Registration Removal
+
+**Description:** The System MUST offer an optional Registrar registration removal as a chained step of agent deletion. The delete confirmation dialog for the single-agent Delete action (FR-019) and for the bulk Delete operation (FR-016) MUST include a checkbox "Also delete Registrar registration", unchecked by default so that the default behavior preserves the upstream `keylime_tenant -c delete` semantics (registration retained), accompanied by explanatory text stating that a removed registration requires the agent to re-register with the Registrar before it can be re-attested. When the option is checked and the delete is confirmed, the System MUST delete the agent from the Verifier first (`DELETE /v2.0/agents/{agent_id}`) and the Registrar registration second (`DELETE /v2.0/agents/{agent_id}` on the Registrar). The Verifier deletion MUST NOT be rolled back if the Registrar deletion fails; instead the System MUST surface a warning identifying the agent and its remaining Registrar registration, with a retry affordance for the Registrar deletion. A Registrar response indicating that no registration exists (HTTP 404) MUST be treated as an idempotent success and MUST NOT produce a warning. In standard mode the backend MUST mediate both deletions and record each as a separate audit entry (FR-042); in Direct Mode the frontend MUST issue both calls directly (FR-105, SR-032) and MUST NOT claim an audit entry. For bulk delete, the checkbox MUST apply to the entire selection and partial Registrar-deletion failures MUST be summarized per the FR-016 partial-failure pattern. The chained option MUST be governed by the same RBAC gating as Delete (SR-003, Admin-only); no separate permission is introduced.
+
+**Trace:** Agent Detail - Overview Panel; FR-016 (Bulk Operations); FR-019 (Agent Actions); FR-105 (Direct Mode Agent Management Operations)
+
+```gherkin
+Feature: Chained Delete with Optional Registrar Registration Removal
+
+  Scenario: Delete confirmation offers Registrar registration removal
+    Given an Admin user clicks the Delete action for agent "a1b2c3d4"
+    When the confirmation dialog is displayed
+    Then a checkbox "Also delete Registrar registration" MUST be displayed, unchecked by default
+    And the dialog MUST explain that a removed registration requires the agent to re-register before it can be re-attested
+
+  Scenario: Chained delete removes the agent from both Verifier and Registrar
+    Given the delete confirmation dialog for agent "a1b2c3d4"
+    And the user has checked "Also delete Registrar registration"
+    When the user confirms the delete
+    Then "DELETE /v2.0/agents/a1b2c3d4" MUST be invoked on the Verifier
+    And "DELETE /v2.0/agents/a1b2c3d4" MUST be invoked on the Registrar once the Verifier deletion has succeeded
+
+  Scenario: Registrar deletion failure does not roll back the Verifier deletion
+    Given the user has confirmed a chained delete for agent "a1b2c3d4"
+    And the Registrar deletion fails
+    When the delete operation completes
+    Then a warning MUST be displayed identifying agent "a1b2c3d4" and its remaining Registrar registration
+    And a retry affordance for the Registrar deletion MUST be offered
+    And the Verifier deletion MUST NOT be rolled back
+
+  Scenario: Missing registration is treated as success
+    Given the user has confirmed a chained delete for agent "a1b2c3d4"
+    And agent "a1b2c3d4" has no registration in the Registrar
+    When the Registrar deletion is invoked
+    Then the chained step MUST be treated as successful
+    And no warning MUST be displayed
+
+  Scenario: Chained delete is recorded in the audit log
+    Given a chained delete for agent "a1b2c3d4" completes successfully in standard mode
+    When the user views the audit log
+    Then the Verifier deletion MUST be recorded as one audit entry
+    And the Registrar registration deletion MUST be recorded as a separate audit entry
+
+  Scenario: Bulk chained delete with partial Registrar failure
+    Given the user has selected 3 agents for bulk delete
+    And the user has checked "Also delete Registrar registration"
+    And the Registrar deletion fails for 1 of the 3 agents
+    When the bulk delete completes
+    Then a summary "2 succeeded, 1 failed" MUST be displayed with the failure reason
+    And the 2 successful agents MUST be removed from both the Verifier and the Registrar
+
+  Scenario: Chained delete in Direct Mode
+    Given Direct Mode is active
+    And the user has confirmed a chained delete for agent "a1b2c3d4"
+    When the delete is executed
+    Then the frontend MUST invoke "DELETE /v2.0/agents/a1b2c3d4" on the Verifier
+    And the frontend MUST then invoke "DELETE /v2.0/agents/a1b2c3d4" on the Registrar
+    And no audit entry MUST be claimed, since no dashboard audit trail exists in this mode
 ```
 
 ---
@@ -4357,7 +4422,7 @@ Feature: MFA for Admin Role
 | Acknowledge/manage alerts | No | Yes | Yes |
 | Reactivate/stop agents | No | Yes | Yes |
 | Create/edit/delete policies | No | No | Yes |
-| Delete agents from verifier | No | No | Yes |
+| Delete agents from verifier (including the chained Registrar registration removal option, FR-109) | No | No | Yes |
 | Manage dashboard users/roles | No | No | Yes |
 | Configure alert thresholds | No | No | Yes |
 | View/export TPM key material | No | No | Yes |
@@ -5024,6 +5089,10 @@ As defined in the source presentation, the implementation follows three phases:
 <!-- CHANGED: Added phase mapping for Direct Mode requirements FR-102 through FR-108, NFR-030, and SR-032 -->
 
 **Direct Mode:** FR-102 through FR-108, NFR-030, and SR-032 introduce a third operating mode (after the standard backend mode and the Cockpit plugin mode) in which the frontend connects directly to the Keylime Verifier/Registrar without the dashboard backend. It is targeted at Phase 3 alongside air-gapped packaging, where its controlled-environment security posture (SR-032, NFR-012) and zero-footprint deployment (NFR-013, NFR-015) align. The mode reuses the Phase 1 fleet and agent-detail views, the Phase 2 Settings surfaces (FR-072, FR-074), and the client-side KPI fallback computation; backend persistence, ingestion, and integration features are gated off (FR-106).
+
+<!-- CHANGED: Added phase mapping for FR-109 (chained delete) -->
+
+**Chained Delete:** FR-109 extends the Phase 1 agent delete action (FR-019, FR-016) with an optional Registrar registration removal step in the delete confirmation dialog; its Direct Mode variant lands with FR-105 in Phase 3. It introduces no new screens — only a confirmation-dialog option, a backend chaining step in the delete action handler, and a warning-with-retry surface for Registrar deletion failures.
 
 **Trace:** Implementation Roadmap
 
