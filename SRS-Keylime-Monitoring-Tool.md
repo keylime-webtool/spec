@@ -148,6 +148,9 @@ The System transforms Keylime from a CLI-driven security tool into a visual oper
 | FR-111 | Paginated failure categorization list with entries-per-page selector on the Attestations view | MUST | Attestation Analytics - Failure Analysis |
 | FR-112 | Server-side pagination on the failure list API (page and page size parameters) | MUST | Attestation Analytics - Failure Analysis |
 | FR-113 | "Show All" reset control clearing the Attestation Analytics result filter | MUST | Attestation Analytics - Overview Dashboard |
+| FR-114 | Unified paginated Failures list on the Attestation Analytics view replacing the failure categorization and stored-records lists | MUST | Attestation Analytics - Failure Analysis |
+
+<!-- CHANGED: Added FR-114 for a single unified "Failures" list on the Attestation Analytics view, replacing the two parallel lists (the FR-025 failure categorization list and the unbounded FR-087 stored-records list) — duplicate lists whose unbounded half made Attestations page load time scale linearly with the total failure count; the unified list is served solely by the paginated failure list API (FR-112) -->
 
 <!-- CHANGED: Added FR-102 through FR-108 for Direct Mode — backend-less frontend operating directly against Verifier/Registrar APIs -->
 
@@ -960,9 +963,11 @@ Feature: Cross-Tab Navigation
 
 ### FR-024: Attestation Analytics Overview
 
-**Description:** The System MUST provide an attestation analytics overview displaying: total successful attestations, total failed attestations, total timed-out attestations, average latency, and success rate as summary KPIs; an hourly attestation volume bar chart; a failure reason breakdown (donut chart); a latency distribution histogram; and a top failing agents ranked list. The hourly attestation volume bar chart MUST render three visually distinct categories: successful (green), failed (red), and timed-out (orange). Timed-out attestations represent push-mode agents that stopped submitting attestations (TIMEOUT state 103), as distinguished from agents that explicitly failed attestation (FAIL state 101).
+<!-- CHANGED: Amended FR-024 — the former "top failing agents" ranked list is superseded by the single unified Failures list (FR-114), which renders individual failure events ordered newest-first rather than agents ranked by failure count; FR-024 no longer requires a separate ranked list -->
 
-**Trace:** Attestation Analytics - Overview Dashboard
+**Description:** The System MUST provide an attestation analytics overview displaying: total successful attestations, total failed attestations, total timed-out attestations, average latency, and success rate as summary KPIs; an hourly attestation volume bar chart; a failure reason breakdown (donut chart); a latency distribution histogram; and a single unified Failures list per FR-114. The System MUST NOT render a separate "top failing agents" ranked list: that notion is superseded by FR-114, whose chronological per-event ordering semantics are defined there. The hourly attestation volume bar chart MUST render three visually distinct categories: successful (green), failed (red), and timed-out (orange). Timed-out attestations represent push-mode agents that stopped submitting attestations (TIMEOUT state 103), as distinguished from agents that explicitly failed attestation (FAIL state 101).
+
+**Trace:** Attestation Analytics - Overview Dashboard; FR-114 (Unified Failures List)
 
 ```gherkin
 Feature: Attestation Analytics Overview
@@ -981,10 +986,12 @@ Feature: Attestation Analytics Overview
     And timed-out attestations MUST be rendered in orange
     And the chart legend MUST display all three categories
 
-  Scenario: Display top failing agents
-    Given multiple agents have different failure counts
+  Scenario: Display unified Failures list
+    Given multiple agents have recorded attestation failures at different times
     When the user views the Attestation Analytics
-    Then a "Top Failing Agents" list MUST rank agents by failure count descending
+    Then the single unified Failures list (FR-114) MUST display the individual failure entries
+    And the entries MUST be ordered newest first by timestamp, not ranked by per-agent failure count
+    And no separate "Top Failing Agents" ranked list MUST be displayed
 
   Scenario: No attestation data available
     Given no attestation data has been collected yet
@@ -997,9 +1004,11 @@ Feature: Attestation Analytics Overview
 
 <!-- CHANGED: Added cross-reference to FR-111 (paginated failure categorization list) and FR-112 (paginated failure list API) so the list no longer loads the full failure set -->
 
-**Description:** The System MUST categorize attestation failures by type and severity: Quote Invalid (Critical), Policy Violation (Critical), Evidence Chain broken (Critical), Boot Violation (High), Timeout (Medium), PCR Mismatch (Medium), and Clock Skew (Low). Each failure type MUST include a description and common cause. The failure categorization list MUST be displayed paginated with an entries-per-page selector per FR-111 and MUST be served page by page by the paginated failure list API per FR-112.
+<!-- CHANGED: Amended FR-025 — the failure categorization taxonomy is unchanged, but its list presentation is now the single unified Failures list (FR-114), which replaced the former standalone failure categorization list -->
 
-**Trace:** Attestation Analytics - Failure Analysis
+**Description:** The System MUST categorize attestation failures by type and severity: Quote Invalid (Critical), Policy Violation (Critical), Evidence Chain broken (Critical), Boot Violation (High), Timeout (Medium), PCR Mismatch (Medium), and Clock Skew (Low). Each failure type MUST include a description and common cause. The unified Failures list (FR-114) MUST display each categorized failure entry, MUST be displayed paginated with an entries-per-page selector per FR-111, and MUST be served page by page by the paginated failure list API per FR-112.
+
+**Trace:** Attestation Analytics - Failure Analysis; FR-114 (Unified Failures List)
 
 ```gherkin
 Feature: Failure Categorization
@@ -2606,27 +2615,29 @@ Feature: Sidebar Alert Indicator for Integration Outages
 
 ### FR-082: Agent ID Hyperlinks in Failure Categorization List
 
-**Description:** The System MUST render each agent UUID in the Attestation Analytics failure categorization list (FR-025) as a navigable hyperlink to the corresponding agent detail page (`/agents/{agent_id}`). The link text MUST display the agent UUID. Clicking the link MUST navigate the user to the agent detail view (FR-012) for the affected agent, enabling one-click drill-down from a failure entry to its agent context.
+<!-- CHANGED: Amended FR-082 — hyperlinks now apply to the single unified Failures list (FR-114), which replaced the failure categorization list (FR-025) as the view's only failure list; the link behaviour itself is unchanged -->
 
-**Trace:** Attestation Analytics - Failure Categorization
+**Description:** The System MUST render each agent UUID in the Attestation Analytics unified Failures list (FR-114) as a navigable hyperlink to the corresponding agent detail page (`/agents/{agent_id}`). The link text MUST display the agent UUID. Clicking the link MUST navigate the user to the agent detail view (FR-012) for the affected agent, enabling one-click drill-down from a failure entry to its agent context.
+
+**Trace:** Attestation Analytics - Failure Categorization; FR-114 (Unified Failures List)
 
 ```gherkin
 Feature: Agent ID Hyperlinks in Failure Categorization
 
   Scenario: Agent UUID renders as a hyperlink
-    Given the failure categorization list contains a failure for agent "abc-123"
+    Given the unified Failures list (FR-114) contains a failure for agent "abc-123"
     When the list renders
     Then the agent UUID "abc-123" MUST be displayed as a hyperlink
     And the hyperlink target MUST be "/agents/abc-123"
 
   Scenario: Clicking agent link navigates to agent detail
-    Given the failure categorization list displays a hyperlink for agent "abc-123"
+    Given the unified Failures list (FR-114) displays a hyperlink for agent "abc-123"
     When the user clicks the agent UUID hyperlink
     Then the System MUST navigate to the agent detail page for "abc-123"
     And the agent detail view (FR-012) MUST be displayed
 
   Scenario: Multiple failures for different agents each link independently
-    Given the failure categorization list contains failures for agents "abc-123" and "def-456"
+    Given the unified Failures list (FR-114) contains failures for agents "abc-123" and "def-456"
     When the list renders
     Then agent "abc-123" MUST link to "/agents/abc-123"
     And agent "def-456" MUST link to "/agents/def-456"
@@ -3621,9 +3632,11 @@ Feature: Chained Delete with Optional Registrar Registration Removal
 
 <!-- CHANGED: Added cross-reference to FR-113 — the "Show All" button is the explicit reset control complementing this card toggle; clicking the active card still clears the filter -->
 
-**Description:** The "Failed" and "Timed Out" summary KPI cards on the Attestation Analytics view (FR-024) MUST act as clickable filter controls that scope the analytics content of the page to the corresponding attestation result, without navigating away from the Attestation Analytics view. Clicking the "Failed" card MUST apply a failed-attestation filter; clicking the "Timed Out" card MUST apply a timed-out-attestation filter (TIMEOUT state 103, per the FR-024 distinction from FAIL state 101). While a filter is active, the hourly attestation volume bar chart, the failure reason breakdown, the failure categorization list (FR-025), and the top failing agents list MUST display only data for attestations matching the active filter. The active filter MUST be visually indicated on the card (e.g., selected/highlighted card state), and clicking the active card again MUST clear the filter and restore the unfiltered view. Clearing the filter MUST also be possible via the "Show All" reset control per FR-113. The two filters MUST be mutually exclusive: activating one MUST deactivate the other. The two cards MUST display a visual affordance (e.g., cursor change, hover highlight) indicating they are interactive, consistent with the KPI card affordances on the Fleet Overview Dashboard (FR-084). The Successful, Average Latency, and Success Rate cards MUST NOT be interactive and MUST NOT display interactive affordances. The active filter SHOULD be reflected in the URL query string (e.g., `/attestations?result=failed`) so that deep links and page reloads preserve the filter.
+<!-- CHANGED: Amended FR-110 — the filter now scopes the single unified Failures list (FR-114); the former separate failure categorization list and "top failing agents" list no longer exist as separate filter targets -->
 
-**Trace:** Attestation Analytics - Overview Dashboard; FR-024 (Attestation Analytics Overview); FR-084 (Fleet Overview KPI Card Drill-Down Navigation)
+**Description:** The "Failed" and "Timed Out" summary KPI cards on the Attestation Analytics view (FR-024) MUST act as clickable filter controls that scope the analytics content of the page to the corresponding attestation result, without navigating away from the Attestation Analytics view. Clicking the "Failed" card MUST apply a failed-attestation filter; clicking the "Timed Out" card MUST apply a timed-out-attestation filter (TIMEOUT state 103, per the FR-024 distinction from FAIL state 101). While a filter is active, the hourly attestation volume bar chart, the failure reason breakdown, and the unified Failures list (FR-114) MUST display only data for attestations matching the active filter. The active filter MUST be visually indicated on the card (e.g., selected/highlighted card state), and clicking the active card again MUST clear the filter and restore the unfiltered view. Clearing the filter MUST also be possible via the "Show All" reset control per FR-113. The two filters MUST be mutually exclusive: activating one MUST deactivate the other. The two cards MUST display a visual affordance (e.g., cursor change, hover highlight) indicating they are interactive, consistent with the KPI card affordances on the Fleet Overview Dashboard (FR-084). The Successful, Average Latency, and Success Rate cards MUST NOT be interactive and MUST NOT display interactive affordances. The active filter SHOULD be reflected in the URL query string (e.g., `/attestations?result=failed`) so that deep links and page reloads preserve the filter.
+
+**Trace:** Attestation Analytics - Overview Dashboard; FR-024 (Attestation Analytics Overview); FR-084 (Fleet Overview KPI Card Drill-Down Navigation); FR-114 (Unified Failures List)
 
 ```gherkin
 Feature: Attestation Analytics KPI Result Filtering via Clickable Cards
@@ -3635,6 +3648,7 @@ Feature: Attestation Analytics KPI Result Filtering via Clickable Cards
     Then the System MUST remain on the Attestation Analytics view
     And the analytics content MUST display only failed attestation data
     And the hourly attestation volume bar chart MUST show only the failed (red) series
+    And the unified Failures list (FR-114) MUST display only failed (FAIL state 101) entries
 
   Scenario: Click Timed Out card applies timed-out result filter in place
     Given the user is viewing the Attestation Analytics view
@@ -3642,6 +3656,7 @@ Feature: Attestation Analytics KPI Result Filtering via Clickable Cards
     Then the System MUST remain on the Attestation Analytics view
     And the analytics content MUST display only timed-out attestation data (TIMEOUT state 103)
     And the hourly attestation volume bar chart MUST show only the timed-out (orange) series
+    And the unified Failures list (FR-114) MUST display only timed-out (TIMEOUT state 103) entries
 
   Scenario: Active filter is visually indicated on the card
     Given the user is viewing the Attestation Analytics view with no filter active
@@ -3684,9 +3699,11 @@ Feature: Attestation Analytics KPI Result Filtering via Clickable Cards
 
 <!-- CHANGED: Added FR-111 so the failure categorization list on the Attestations view is rendered paginated with an entries-per-page selector, mirroring the Agent List Pagination pattern (FR-013); loading the full unbounded failure list made Attestations page load time scale with the total failure count -->
 
-**Description:** The failure categorization list on the Attestation Analytics view (FR-025) MUST be displayed paginated. The System MUST fetch only the entries of the current page from the paginated failure list API (FR-112) and MUST NOT load the complete failure set to render a page. The list MUST provide an "entries per page" selector offering the page sizes 10, 25, 50, and 100, defaulting to 25. The list MUST provide page navigation controls (First, Previous, Next, Last) and a footer displaying the current page range, total failure count, and total page count. Changing the page or the page size MUST fetch the corresponding page from the backend. Changing or clearing the active result filter (FR-110) MUST reset the list to page 1, and filtered requests MUST be scoped server-side so that pagination composes with the filter. Agent ID hyperlinks (FR-082) MUST remain navigable on every page. The selected page size SHOULD persist across visits to the view. The current page and page size SHOULD be reflected in the URL query string (e.g., `/attestations?result=failed&page=2&page_size=50`) so that deep links and page reloads preserve the pagination state.
+<!-- CHANGED: Amended FR-111 — the paginated list is now the unified Failures list (FR-114), the view's only failure list; pagination behaviour is unchanged -->
 
-**Trace:** Attestation Analytics - Failure Analysis; FR-025 (Failure Categorization); FR-013 (Agent List Pagination); FR-082 (Agent ID Hyperlinks in Failure Categorization List); FR-110 (Attestation Analytics KPI Result Filtering via Clickable Cards)
+**Description:** The unified Failures list (FR-114), formerly the failure categorization list, on the Attestation Analytics view (FR-025) MUST be displayed paginated. The System MUST fetch only the entries of the current page from the paginated failure list API (FR-112) and MUST NOT load the complete failure set to render a page. The list MUST provide an "entries per page" selector offering the page sizes 10, 25, 50, and 100, defaulting to 25. The list MUST provide page navigation controls (First, Previous, Next, Last) and a footer displaying the current page range, total failure count, and total page count. Changing the page or the page size MUST fetch the corresponding page from the backend. Changing or clearing the active result filter (FR-110) MUST reset the list to page 1, and filtered requests MUST be scoped server-side so that pagination composes with the filter. Agent ID hyperlinks (FR-082) MUST remain navigable on every page. The selected page size SHOULD persist across visits to the view. The current page and page size SHOULD be reflected in the URL query string (e.g., `/attestations?result=failed&page=2&page_size=50`) so that deep links and page reloads preserve the pagination state.
+
+**Trace:** Attestation Analytics - Failure Analysis; FR-025 (Failure Categorization); FR-013 (Agent List Pagination); FR-082 (Agent ID Hyperlinks in Failure Categorization List); FR-110 (Attestation Analytics KPI Result Filtering via Clickable Cards); FR-114 (Unified Failures List)
 
 ```gherkin
 Feature: Paginated Failure Categorization List
@@ -3744,9 +3761,11 @@ Feature: Paginated Failure Categorization List
 
 <!-- CHANGED: Added FR-112 so the backend failure list endpoint returns failures page by page with page number and page size parameters, bounding response payloads when the failure count is high -->
 
-**Description:** The backend failure list endpoint `GET /api/attestations/failures` MUST support server-side pagination via the query parameters `page` (1-based, default: 1) and `page_size` (default: 25), and MUST return the standard paginated response wrapper containing `items`, `page`, `page_size`, `total_items`, and `total_pages`. The endpoint MUST accept the attestation result filter (`result=failed|timed_out`, per FR-110) so that pagination composes with the KPI card filtering, and pagination MUST compose with every other failure filter the endpoint supports. The endpoint MUST always return a paginated response; no unbounded full-list response mode MUST be offered. The backend MUST validate the pagination parameters: `page` or `page_size` values below 1 MUST be rejected with a 400 Bad Request error. The `page_size` MUST be capped at a configurable maximum (default: 100); requested page sizes above the cap MUST be served with the cap. A `page` beyond the last page MUST return an empty `items` array with the correct `total_items` and `total_pages` values rather than an error.
+<!-- CHANGED: Amended FR-112 — this endpoint is now the sole data source for the unified Failures list (FR-114); the contract rules and the AttestationFailure item schema (agent_id, failure_type, detail, severity, timestamp) are unchanged and are not extended for FR-114 -->
 
-**Trace:** Attestation Analytics - Failure Analysis; FR-025 (Failure Categorization); FR-111 (Paginated Failure Categorization List); FR-110 (Attestation Analytics KPI Result Filtering via Clickable Cards)
+**Description:** The backend failure list endpoint `GET /api/attestations/failures` MUST support server-side pagination via the query parameters `page` (1-based, default: 1) and `page_size` (default: 25), and MUST return the standard paginated response wrapper containing `items`, `page`, `page_size`, `total_items`, and `total_pages`. This endpoint MUST be the sole data source for the unified Failures list (FR-114) on the Attestation Analytics view. The endpoint MUST accept the attestation result filter (`result=failed|timed_out`, per FR-110) so that pagination composes with the KPI card filtering, and pagination MUST compose with every other failure filter the endpoint supports. The endpoint MUST always return a paginated response; no unbounded full-list response mode MUST be offered. The backend MUST validate the pagination parameters: `page` or `page_size` values below 1 MUST be rejected with a 400 Bad Request error. The `page_size` MUST be capped at a configurable maximum (default: 100); requested page sizes above the cap MUST be served with the cap. A `page` beyond the last page MUST return an empty `items` array with the correct `total_items` and `total_pages` values rather than an error.
+
+**Trace:** Attestation Analytics - Failure Analysis; FR-025 (Failure Categorization); FR-111 (Paginated Failure Categorization List); FR-110 (Attestation Analytics KPI Result Filtering via Clickable Cards); FR-114 (Unified Failures List)
 
 ```gherkin
 Feature: Paginated Failure List API
@@ -3796,9 +3815,11 @@ Feature: Paginated Failure List API
 
 <!-- CHANGED: Added FR-113 so the Attestation Analytics view provides an explicit "Show All" button that clears the FR-110 result filter and restores all attestation categories in the graphs; previously the only way back to the unfiltered view was re-clicking the active Failed/Timed Out card, which is not discoverable -->
 
-**Description:** The Attestation Analytics view (FR-024) MUST provide a "Show All" button in the summary KPI / filter control area, adjacent to the "Failed" and "Timed Out" KPI cards (FR-110). The button MUST be displayed while a result filter is active and MUST be hidden or disabled while no result filter is active. Clicking "Show All" MUST clear the active result filter and restore the unfiltered view: the hourly attestation volume bar chart MUST again display all attestation categories (successful, failed, and timed-out), and the failure reason breakdown, the failure categorization list (FR-025), and the top failing agents list MUST display unfiltered data. Clearing the filter via "Show All" MUST deactivate the selected/highlighted state on both KPI cards, MUST reset the failure categorization list to page 1 while preserving the selected entries-per-page size (FR-111), and MUST remove the `result` query parameter from the URL (e.g., `/attestations`), resetting the list page in the URL accordingly. "Show All" complements — and MUST NOT replace — the FR-110 toggle behaviour: clicking the active "Failed" or "Timed Out" card MUST continue to clear the filter. This requirement introduces no new backend endpoint: clearing the filter returns the failure list to the unfiltered paginated request defined by FR-112.
+<!-- CHANGED: Amended FR-113 — "Show All" now resets the single unified Failures list (FR-114); the former failure categorization list and "top failing agents" list are no longer separate reset targets -->
 
-**Trace:** Attestation Analytics - Overview Dashboard; FR-110 (Attestation Analytics KPI Result Filtering via Clickable Cards); FR-024 (Attestation Analytics Overview); FR-111 (Paginated Failure Categorization List); FR-112 (Paginated Failure List API)
+**Description:** The Attestation Analytics view (FR-024) MUST provide a "Show All" button in the summary KPI / filter control area, adjacent to the "Failed" and "Timed Out" KPI cards (FR-110). The button MUST be displayed while a result filter is active and MUST be hidden or disabled while no result filter is active. Clicking "Show All" MUST clear the active result filter and restore the unfiltered view: the hourly attestation volume bar chart MUST again display all attestation categories (successful, failed, and timed-out), and the failure reason breakdown and the unified Failures list (FR-114) MUST display unfiltered data. Clearing the filter via "Show All" MUST deactivate the selected/highlighted state on both KPI cards, MUST reset the unified Failures list (FR-114) to page 1 while preserving the selected entries-per-page size (FR-111), and MUST remove the `result` query parameter from the URL (e.g., `/attestations`), resetting the list page in the URL accordingly. "Show All" complements — and MUST NOT replace — the FR-110 toggle behaviour: clicking the active "Failed" or "Timed Out" card MUST continue to clear the filter. This requirement introduces no new backend endpoint: clearing the filter returns the failure list to the unfiltered paginated request defined by FR-112.
+
+**Trace:** Attestation Analytics - Overview Dashboard; FR-110 (Attestation Analytics KPI Result Filtering via Clickable Cards); FR-024 (Attestation Analytics Overview); FR-111 (Paginated Failure Categorization List); FR-112 (Paginated Failure List API); FR-114 (Unified Failures List)
 
 ```gherkin
 Feature: "Show All" Attestations Reset Control
@@ -3808,6 +3829,7 @@ Feature: "Show All" Attestations Reset Control
     When the user clicks the "Show All" button
     Then all attestation result categories MUST be displayed again
     And the hourly attestation volume bar chart MUST show the successful, failed, and timed-out series
+    And the unified Failures list (FR-114) MUST display unfiltered failure entries
     And no KPI card MUST display a selected/highlighted state
 
   Scenario: Show All clears the timed-out-attestation filter
@@ -3829,9 +3851,9 @@ Feature: "Show All" Attestations Reset Control
 
   Scenario: Show All resets failure list pagination and the URL
     Given the failed-attestation filter is active
-    And the failure categorization list displays page 3 with a page size of 50
+    And the unified Failures list (FR-114) displays page 3 with a page size of 50
     When the user clicks the "Show All" button
-    Then the list MUST display the first page of the unfiltered failure list
+    Then the unified Failures list (FR-114) MUST display the first page of the unfiltered failure list
     And the page size of 50 MUST be preserved
     And the URL MUST NOT contain a result parameter
 
@@ -3840,6 +3862,80 @@ Feature: "Show All" Attestations Reset Control
     When the user clicks the "Failed" KPI card again instead of "Show All"
     Then the filter MUST still be cleared per FR-110
     And the "Show All" button MUST become hidden or disabled
+```
+
+### FR-114: Unified Failures List on the Attestation Analytics View
+
+<!-- CHANGED: Added FR-114 to consolidate the two parallel failure lists on the Attestation Analytics view — the FR-025 "Failure Categorization" list and the unbounded "Failed Attestation Records" list backed by the FR-087 observation loop — into a single paginated "Failures" list served solely by GET /api/attestations/failures (FR-112); the unbounded list made Attestations page load time scale linearly with the total failure count, and the two lists were near-duplicates (the only list-2-only field, latency_ms, was never rendered) -->
+
+<!-- CHANGED: FR-114 supersedes the FR-024 "top failing agents" ranked list with a chronological per-event ordering (see Description) and deprecates GET /api/attestations as a data source for the Attestations view; no AttestationFailure schema fields are added and no new backend service is introduced -->
+
+**Description:** The Attestation Analytics view (FR-024) MUST render exactly one failure list, titled "Failures" (the unified Failures list), which replaces both the former failure categorization list (FR-025) and the former "Failed Attestation Records" list of stored records from the background observation loop (FR-087). The unified list MUST be served solely by the paginated failure list API `GET /api/attestations/failures` per FR-112, returning the `PaginatedResponse<AttestationFailure>` wrapper, and the frontend MUST NOT fetch `GET /api/attestations` — nor any other unbounded failure or record list — anywhere on the Attestation Analytics view, so that the data loaded to render the view is bounded by the requested page size regardless of the total failure count. Each entry in the unified list MUST show the failure type (`failure_type`, categorized per FR-025), the reason/detail (`detail`), the severity (`severity`), and the timestamp (`timestamp`), and each entry MUST render its agent UUID as an FR-082 hyperlink to `/agents/{agent_id}`; the existing `AttestationFailure` item schema already carries every field the unified list renders (`agent_id`, `failure_type`, `detail`, `severity`, `timestamp`), so FR-114 adds no item fields — in particular `latency_ms`, present only on stored attestation records, is not rendered and MUST NOT be added to the item schema for this list. **Ordering:** the unified list MUST order individual failure events chronologically by `timestamp` descending (newest failure first), with a deterministic secondary ordering (`agent_id` ascending, then `failure_type` ascending) so page boundaries are deterministic (entries identical on all ordering keys are interchangeable across a page boundary); `total_items` and `total_pages` MUST count individual failure events matching the active filter, not distinct agents. This pair of semantics **supersedes** the former FR-024 "top failing agents" ranked list: there is no per-agent aggregation and no ordering by failure count descending, and no separate ranked list MUST be rendered, because a ranked agent aggregation is incompatible with the per-event fields, totals, and pagination of the unified list. The unified list MUST compose with the FR-110 result filter (the `result=failed|timed_out` parameter forwarded server-side per FR-112), with FR-111 pagination (`page` and `page_size` in the request and reflected in the URL query string, e.g. `/attestations?result=failed&page=2&page_size=50`), and with the FR-113 "Show All" reset (clearing the filter resets the list to page 1, preserves the selected page size, and removes `result` from the URL); changing or clearing the FR-110 filter MUST reset the unified list to page 1. The FR-084 Dashboard deep links `/attestations?result=failed` and `/attestations?result=timed_out` MUST be preserved: navigating to either deep link MUST restore the corresponding filter and display the first page of the unified list scoped to that result, unless explicit `page`/`page_size` parameters are also present in the URL. `GET /api/attestations` is deprecated as a data source for the Attestations view and MUST NOT be called by the Attestations view frontend; the endpoint remains available for other, non-Attestations-view consumers for backward compatibility, and no new UI consumer of it MUST be introduced on this view (its removal, if ever pursued, is out of scope for this requirement). The unified list is backed by the existing `AttestationRepository::list_failures` repository-trait method (SDD 3.3.11) via FR-112 — FR-114 introduces no new backend service or endpoint. In Direct Mode the Attestation Analytics view remains gated per FR-106 and the unified list MUST NOT be rendered or fetched, with no change to Direct Mode behaviour.
+
+**Trace:** Attestation Analytics - Failure Analysis; FR-024 (Attestation Analytics Overview); FR-025 (Failure Categorization); FR-082 (Agent ID Hyperlinks in Failure Categorization List); FR-084 (Fleet Overview KPI Card Drill-Down Navigation); FR-087 (Background Attestation Observation Recording); FR-110 (Attestation Analytics KPI Result Filtering via Clickable Cards); FR-111 (Paginated Failure Categorization List); FR-112 (Paginated Failure List API); FR-113 ("Show All" Attestations Reset Control)
+
+```gherkin
+Feature: Unified Failures List
+
+  Scenario: Default first-page load fetches only the first paginated page
+    Given 500 attestation failures are recorded
+    And the newest failure occurred at "2026-04-15T12:00:00Z"
+    When the user navigates to the Attestation Analytics view
+    Then exactly one unified Failures list MUST be displayed
+    And the list MUST display failures 1-25 ordered newest first by timestamp descending
+    And the footer MUST show "Showing 1-25 of 500 failures | Page 1 of 20"
+    And only GET /api/attestations/failures?page=1&page_size=25 MUST be fetched for the list
+    And GET /api/attestations MUST NOT be fetched anywhere on the view
+
+  Scenario: Paginate to the next page
+    Given the unified Failures list displays page 1 with a page size of 25
+    When the user clicks "Next Page"
+    Then failures 26-50 MUST be displayed in the same newest-first order
+    And the footer MUST show "Showing 26-50 of 500 failures | Page 2 of 20"
+    And the URL SHOULD reflect page=2 and page_size=25
+
+  Scenario: FR-110 failed filter scopes the unified list and resets to page 1
+    Given the unified Failures list displays page 3 with no result filter active
+    When the user clicks the "Failed" KPI card
+    Then the unified Failures list MUST display the first page of only failed (FAIL state 101) entries
+    And the pagination metadata MUST reflect the failed-only total
+    And the request MUST include result=failed and page=1
+
+  Scenario: FR-110 timed-out filter scopes the unified list and resets to page 1
+    Given the failed-attestation filter is active and the unified Failures list displays page 2
+    When the user clicks the "Timed Out" KPI card
+    Then the timed-out-attestation filter MUST be active and the failed-attestation filter MUST be deactivated
+    And the unified Failures list MUST display the first page of only timed-out (TIMEOUT state 103) entries
+    And the request MUST include result=timed_out and page=1
+
+  Scenario: FR-113 Show All resets the unified list
+    Given the failed-attestation filter is active
+    And the unified Failures list displays page 3 with a page size of 50
+    When the user clicks the "Show All" button
+    Then the unified Failures list MUST display the first page of the unfiltered failure list
+    And the page size of 50 MUST be preserved
+    And the URL MUST NOT contain a result parameter
+
+  Scenario: FR-084 deep link restores the filter and the unified list
+    Given the user opens /attestations?result=timed_out
+    When the Attestation Analytics view loads
+    Then the timed-out-attestation filter MUST be active and the "Timed Out" card MUST display a selected state
+    And the "Show All" button MUST be displayed
+    And the unified Failures list MUST display the first page of only timed-out entries
+    And GET /api/attestations MUST NOT be fetched
+
+  Scenario: FR-082 agent hyperlinks are present on every page
+    Given the unified Failures list displays page 2
+    When the page renders
+    Then every entry's agent UUID MUST be displayed as an FR-082 hyperlink to /agents/{agent_id}
+    And clicking a hyperlink MUST navigate to that agent's detail page
+
+  Scenario: Empty unified Failures list state
+    Given no attestation failures are recorded
+    When the user navigates to the Attestation Analytics view
+    Then the unified Failures list MUST display an empty state with message "No failures for the selected period"
+    And the pagination controls MUST be hidden or disabled
+    And the pagination metadata MUST show zero total items
 ```
 
 ---
@@ -5340,6 +5436,10 @@ As defined in the source presentation, the implementation follows three phases:
 <!-- CHANGED: Added phase mapping for FR-113 ("Show All" attestations reset control) -->
 
 **Show All Attestations Reset:** FR-113 extends the Phase 2 "attestation analytics" scope (FR-110) with an explicit "Show All" button on the existing Attestation Analytics view that clears the Failed/Timed Out result filter and restores all attestation categories in the graphs. It introduces no new screens and no new backend endpoints — clearing the filter returns the failure list to the unfiltered paginated request of FR-112 — and it complements, rather than replaces, the FR-110 card-toggle clear behaviour.
+
+<!-- CHANGED: Added phase mapping for FR-114 (unified Failures list) -->
+
+**Unified Failures List:** FR-114 extends the Phase 2 "attestation analytics" scope (FR-024, FR-025, FR-110 through FR-113): the two parallel failure lists on the Attestations view — the FR-025 failure categorization list and the unbounded FR-087 stored-records list — are consolidated into a single paginated "Failures" list served solely by `GET /api/attestations/failures` (FR-112), superseding FR-024's "top failing agents" ranked list with newest-first chronological ordering. It introduces no new screens, endpoints, item fields, or backend services — `GET /api/attestations` is deprecated as an Attestations-view data source but remains available for other consumers — and is motivated by Attestations page load time scaling linearly with the total failure count via the unbounded second list.
 
 **Trace:** Implementation Roadmap
 
