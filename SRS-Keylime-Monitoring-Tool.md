@@ -147,8 +147,11 @@ The System transforms Keylime from a CLI-driven security tool into a visual oper
 | FR-110 | Attestation Analytics KPI result filtering via clickable Failed and Timed Out cards | MUST | Attestation Analytics - Overview Dashboard |
 | FR-111 | Paginated failure categorization list with entries-per-page selector on the Attestations view | MUST | Attestation Analytics - Failure Analysis |
 | FR-112 | Server-side pagination on the failure list API (page and page size parameters) | MUST | Attestation Analytics - Failure Analysis |
+| FR-113 | "Show All" reset control clearing the Attestation Analytics result filter | MUST | Attestation Analytics - Overview Dashboard |
 
 <!-- CHANGED: Added FR-102 through FR-108 for Direct Mode — backend-less frontend operating directly against Verifier/Registrar APIs -->
+
+<!-- CHANGED: Added FR-113 for a "Show All" button on the Attestation Analytics view — clicking the active Failed/Timed Out card (FR-110) already clears the filter, but an explicit reset control makes restoring the unfiltered graphs discoverable -->
 
 <!-- CHANGED: Added FR-111 and FR-112 for paginating the failure categorization list — the frontend renders the list in pages with an entries-per-page selector and the backend failure list endpoint accepts page and page size parameters, so Attestations page load time no longer scales with the total failure count -->
 
@@ -3616,7 +3619,9 @@ Feature: Chained Delete with Optional Registrar Registration Removal
 
 <!-- CHANGED: Added FR-110 so the Failed and Timed Out summary KPI cards on the Attestation Analytics view act as clickable in-page filters, mirroring the interactivity the Fleet Overview Dashboard already provides via FR-084 -->
 
-**Description:** The "Failed" and "Timed Out" summary KPI cards on the Attestation Analytics view (FR-024) MUST act as clickable filter controls that scope the analytics content of the page to the corresponding attestation result, without navigating away from the Attestation Analytics view. Clicking the "Failed" card MUST apply a failed-attestation filter; clicking the "Timed Out" card MUST apply a timed-out-attestation filter (TIMEOUT state 103, per the FR-024 distinction from FAIL state 101). While a filter is active, the hourly attestation volume bar chart, the failure reason breakdown, the failure categorization list (FR-025), and the top failing agents list MUST display only data for attestations matching the active filter. The active filter MUST be visually indicated on the card (e.g., selected/highlighted card state), and clicking the active card again MUST clear the filter and restore the unfiltered view. The two filters MUST be mutually exclusive: activating one MUST deactivate the other. The two cards MUST display a visual affordance (e.g., cursor change, hover highlight) indicating they are interactive, consistent with the KPI card affordances on the Fleet Overview Dashboard (FR-084). The Successful, Average Latency, and Success Rate cards MUST NOT be interactive and MUST NOT display interactive affordances. The active filter SHOULD be reflected in the URL query string (e.g., `/attestations?result=failed`) so that deep links and page reloads preserve the filter.
+<!-- CHANGED: Added cross-reference to FR-113 — the "Show All" button is the explicit reset control complementing this card toggle; clicking the active card still clears the filter -->
+
+**Description:** The "Failed" and "Timed Out" summary KPI cards on the Attestation Analytics view (FR-024) MUST act as clickable filter controls that scope the analytics content of the page to the corresponding attestation result, without navigating away from the Attestation Analytics view. Clicking the "Failed" card MUST apply a failed-attestation filter; clicking the "Timed Out" card MUST apply a timed-out-attestation filter (TIMEOUT state 103, per the FR-024 distinction from FAIL state 101). While a filter is active, the hourly attestation volume bar chart, the failure reason breakdown, the failure categorization list (FR-025), and the top failing agents list MUST display only data for attestations matching the active filter. The active filter MUST be visually indicated on the card (e.g., selected/highlighted card state), and clicking the active card again MUST clear the filter and restore the unfiltered view. Clearing the filter MUST also be possible via the "Show All" reset control per FR-113. The two filters MUST be mutually exclusive: activating one MUST deactivate the other. The two cards MUST display a visual affordance (e.g., cursor change, hover highlight) indicating they are interactive, consistent with the KPI card affordances on the Fleet Overview Dashboard (FR-084). The Successful, Average Latency, and Success Rate cards MUST NOT be interactive and MUST NOT display interactive affordances. The active filter SHOULD be reflected in the URL query string (e.g., `/attestations?result=failed`) so that deep links and page reloads preserve the filter.
 
 **Trace:** Attestation Analytics - Overview Dashboard; FR-024 (Attestation Analytics Overview); FR-084 (Fleet Overview KPI Card Drill-Down Navigation)
 
@@ -3785,6 +3790,56 @@ Feature: Paginated Failure List API
     Given 100,000 attestation failures are recorded
     When the client requests GET /api/attestations/failures
     Then the response MUST contain at most 25 items
+```
+
+### FR-113: "Show All" Attestations Reset Control
+
+<!-- CHANGED: Added FR-113 so the Attestation Analytics view provides an explicit "Show All" button that clears the FR-110 result filter and restores all attestation categories in the graphs; previously the only way back to the unfiltered view was re-clicking the active Failed/Timed Out card, which is not discoverable -->
+
+**Description:** The Attestation Analytics view (FR-024) MUST provide a "Show All" button in the summary KPI / filter control area, adjacent to the "Failed" and "Timed Out" KPI cards (FR-110). The button MUST be displayed while a result filter is active and MUST be hidden or disabled while no result filter is active. Clicking "Show All" MUST clear the active result filter and restore the unfiltered view: the hourly attestation volume bar chart MUST again display all attestation categories (successful, failed, and timed-out), and the failure reason breakdown, the failure categorization list (FR-025), and the top failing agents list MUST display unfiltered data. Clearing the filter via "Show All" MUST deactivate the selected/highlighted state on both KPI cards, MUST reset the failure categorization list to page 1 while preserving the selected entries-per-page size (FR-111), and MUST remove the `result` query parameter from the URL (e.g., `/attestations`), resetting the list page in the URL accordingly. "Show All" complements — and MUST NOT replace — the FR-110 toggle behaviour: clicking the active "Failed" or "Timed Out" card MUST continue to clear the filter. This requirement introduces no new backend endpoint: clearing the filter returns the failure list to the unfiltered paginated request defined by FR-112.
+
+**Trace:** Attestation Analytics - Overview Dashboard; FR-110 (Attestation Analytics KPI Result Filtering via Clickable Cards); FR-024 (Attestation Analytics Overview); FR-111 (Paginated Failure Categorization List); FR-112 (Paginated Failure List API)
+
+```gherkin
+Feature: "Show All" Attestations Reset Control
+
+  Scenario: Show All clears the failed-attestation filter
+    Given the failed-attestation filter (FR-110) is active on the Attestation Analytics view
+    When the user clicks the "Show All" button
+    Then all attestation result categories MUST be displayed again
+    And the hourly attestation volume bar chart MUST show the successful, failed, and timed-out series
+    And no KPI card MUST display a selected/highlighted state
+
+  Scenario: Show All clears the timed-out-attestation filter
+    Given the timed-out-attestation filter (FR-110) is active on the Attestation Analytics view
+    When the user clicks the "Show All" button
+    Then the timed-out-attestation filter MUST be cleared
+    And the analytics content MUST display data for all attestation results
+
+  Scenario: Button is only presented while a filter is active
+    Given no result filter is active on the Attestation Analytics view
+    When the user views the summary KPI / filter control area
+    Then the "Show All" button MUST be hidden or disabled
+
+  Scenario: Show All is presented for a deep-linked filter
+    Given the user opens /attestations?result=failed
+    When the Attestation Analytics view loads
+    Then the failed-attestation filter MUST be active
+    And the "Show All" button MUST be displayed
+
+  Scenario: Show All resets failure list pagination and the URL
+    Given the failed-attestation filter is active
+    And the failure categorization list displays page 3 with a page size of 50
+    When the user clicks the "Show All" button
+    Then the list MUST display the first page of the unfiltered failure list
+    And the page size of 50 MUST be preserved
+    And the URL MUST NOT contain a result parameter
+
+  Scenario: Show All complements the KPI card toggle
+    Given the failed-attestation filter is active on the Attestation Analytics view
+    When the user clicks the "Failed" KPI card again instead of "Show All"
+    Then the filter MUST still be cleared per FR-110
+    And the "Show All" button MUST become hidden or disabled
 ```
 
 ---
@@ -5281,6 +5336,10 @@ As defined in the source presentation, the implementation follows three phases:
 <!-- CHANGED: Added phase mapping for FR-111 and FR-112 (paginated failure categorization list) -->
 
 **Paginated Failure List:** FR-111 and FR-112 extend the Phase 2 "attestation analytics" scope: the failure categorization list on the Attestations view moves from an unbounded list to a paginated list with an entries-per-page selector, and the failure list endpoint gains server-side `page`/`page_size` parameters. They introduce no new screens — pagination controls on the existing Attestation Analytics view and pagination parameters on the existing `GET /api/attestations/failures` endpoint — and are motivated by Attestations page load time growing with the total failure count.
+
+<!-- CHANGED: Added phase mapping for FR-113 ("Show All" attestations reset control) -->
+
+**Show All Attestations Reset:** FR-113 extends the Phase 2 "attestation analytics" scope (FR-110) with an explicit "Show All" button on the existing Attestation Analytics view that clears the Failed/Timed Out result filter and restores all attestation categories in the graphs. It introduces no new screens and no new backend endpoints — clearing the filter returns the failure list to the unfiltered paginated request of FR-112 — and it complements, rather than replaces, the FR-110 card-toggle clear behaviour.
 
 **Trace:** Implementation Roadmap
 
