@@ -144,10 +144,13 @@ The System transforms Keylime from a CLI-driven security tool into a visual oper
 | FR-107 | Direct Mode mTLS client certificate handling without proxy (browser/OS keystore) | MUST | Security - mTLS |
 | FR-108 | Direct Mode Verifier/Registrar reachability, error handling, and stale-data marking | MUST | Integration Status - Backend Connectivity |
 | FR-109 | Chained delete: optional Registrar registration removal offered in the delete confirmation dialog | MUST | Agent Detail - Overview Panel |
+| FR-110 | Attestation Analytics KPI result filtering via clickable Failed and Timed Out cards | MUST | Attestation Analytics - Overview Dashboard |
 
 <!-- CHANGED: Added FR-102 through FR-108 for Direct Mode — backend-less frontend operating directly against Verifier/Registrar APIs -->
 
 <!-- CHANGED: Added FR-109 for chained delete — the delete confirmation dialog offers an optional Registrar registration removal step, mirroring the separate delete/regdelete semantics of upstream keylime_tenant -->
+
+<!-- CHANGED: Added FR-110 for clickable Failed and Timed Out KPI cards on the Attestation Analytics view — the cards act as in-page result filters instead of static text boxes -->
 
 ### 2.2 Non-Functional Requirements
 
@@ -3601,6 +3604,69 @@ Feature: Chained Delete with Optional Registrar Registration Removal
     Then the frontend MUST invoke "DELETE /v2.0/agents/a1b2c3d4" on the Verifier
     And the frontend MUST then invoke "DELETE /v2.0/agents/a1b2c3d4" on the Registrar
     And no audit entry MUST be claimed, since no dashboard audit trail exists in this mode
+```
+
+### FR-110: Attestation Analytics KPI Result Filtering via Clickable Cards
+
+<!-- CHANGED: Added FR-110 so the Failed and Timed Out summary KPI cards on the Attestation Analytics view act as clickable in-page filters, mirroring the interactivity the Fleet Overview Dashboard already provides via FR-084 -->
+
+**Description:** The "Failed" and "Timed Out" summary KPI cards on the Attestation Analytics view (FR-024) MUST act as clickable filter controls that scope the analytics content of the page to the corresponding attestation result, without navigating away from the Attestation Analytics view. Clicking the "Failed" card MUST apply a failed-attestation filter; clicking the "Timed Out" card MUST apply a timed-out-attestation filter (TIMEOUT state 103, per the FR-024 distinction from FAIL state 101). While a filter is active, the hourly attestation volume bar chart, the failure reason breakdown, the failure categorization list (FR-025), and the top failing agents list MUST display only data for attestations matching the active filter. The active filter MUST be visually indicated on the card (e.g., selected/highlighted card state), and clicking the active card again MUST clear the filter and restore the unfiltered view. The two filters MUST be mutually exclusive: activating one MUST deactivate the other. The two cards MUST display a visual affordance (e.g., cursor change, hover highlight) indicating they are interactive, consistent with the KPI card affordances on the Fleet Overview Dashboard (FR-084). The Successful, Average Latency, and Success Rate cards MUST NOT be interactive and MUST NOT display interactive affordances. The active filter SHOULD be reflected in the URL query string (e.g., `/attestations?result=failed`) so that deep links and page reloads preserve the filter.
+
+**Trace:** Attestation Analytics - Overview Dashboard; FR-024 (Attestation Analytics Overview); FR-084 (Fleet Overview KPI Card Drill-Down Navigation)
+
+```gherkin
+Feature: Attestation Analytics KPI Result Filtering via Clickable Cards
+
+  Scenario: Click Failed card applies failed result filter in place
+    Given the user is viewing the Attestation Analytics view
+    And the summary shows "33" failed and "5" timed-out attestations
+    When the user clicks the "Failed" KPI card
+    Then the System MUST remain on the Attestation Analytics view
+    And the analytics content MUST display only failed attestation data
+    And the hourly attestation volume bar chart MUST show only the failed (red) series
+
+  Scenario: Click Timed Out card applies timed-out result filter in place
+    Given the user is viewing the Attestation Analytics view
+    When the user clicks the "Timed Out" KPI card
+    Then the System MUST remain on the Attestation Analytics view
+    And the analytics content MUST display only timed-out attestation data (TIMEOUT state 103)
+    And the hourly attestation volume bar chart MUST show only the timed-out (orange) series
+
+  Scenario: Active filter is visually indicated on the card
+    Given the user is viewing the Attestation Analytics view with no filter active
+    When the user clicks the "Failed" KPI card
+    Then the "Failed" card MUST display a selected/highlighted state
+    And the "Timed Out" card MUST NOT display a selected/highlighted state
+
+  Scenario: Clicking the active card again clears the filter
+    Given the failed-attestation filter is active on the Attestation Analytics view
+    When the user clicks the "Failed" KPI card again
+    Then the filter MUST be cleared
+    And all attestation result categories MUST be displayed again
+    And no card MUST display a selected/highlighted state
+
+  Scenario: Failed and Timed Out filters are mutually exclusive
+    Given the failed-attestation filter is active on the Attestation Analytics view
+    When the user clicks the "Timed Out" KPI card
+    Then the timed-out-attestation filter MUST be active
+    And the failed-attestation filter MUST be deactivated
+
+  Scenario: Interactive cards show visual affordance
+    Given the user is viewing the Attestation Analytics view
+    When the user hovers over the "Failed" or "Timed Out" KPI card
+    Then the card MUST display a pointer cursor
+    And the card SHOULD display a hover highlight effect
+
+  Scenario: Successful, latency, and success rate cards are not interactive
+    Given the user is viewing the Attestation Analytics view
+    When the user hovers over the "Successful", "Avg Latency", or "Success Rate" KPI card
+    Then the card MUST NOT display a pointer cursor
+    And clicking the card MUST NOT change the analytics content
+
+  Scenario: Active filter is preserved in the URL
+    Given the user is viewing the Attestation Analytics view with the timed-out filter active
+    When the user reloads the page or opens the URL in a new tab
+    Then the timed-out-attestation filter SHOULD be active on load
 ```
 
 ---

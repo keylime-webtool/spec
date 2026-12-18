@@ -298,7 +298,7 @@ keylime-webtool-frontend/src/
 |   |   +-- TopBar.tsx         Hamburger toggle, search, theme toggle, user menu
 |   +-- common/
 |       +-- DataTable.tsx      Generic sortable, selectable table
-|       +-- KpiCard.tsx        Metric card with variant styling, optional drill-down link (FR-084)
+|       +-- KpiCard.tsx        Metric card with variant styling, optional drill-down link (FR-084), optional in-page filter toggle mode (FR-110)
 |       +-- StatusBadge.tsx    Color-coded status label
 |       +-- AgentStateChart.tsx  Recharts pie chart for agent states
 +-- hooks/
@@ -318,7 +318,7 @@ keylime-webtool-frontend/src/
 +-- pages/
     +-- Dashboard/             Fleet overview with KPIs, charts, fallback KPIs (FR-001)
     +-- Agents/                Agent list with error state, detail with timeline (FR-012..FR-023)
-    +-- Attestations/          Attestation analytics (FR-024..FR-032)
+    +-- Attestations/          Attestation analytics (FR-024..FR-032); Failed/Timed Out KPI cards as in-page result filters (FR-110)
     +-- Policies/              Policy management with linked agent counts (FR-033..FR-038)
     +-- Certificates/          Certificate lifecycle (FR-050..FR-053)
     +-- Alerts/                Alert dashboard (FR-047..FR-049)
@@ -1705,6 +1705,7 @@ Maximum 5 parallel concurrent log fetches to the Verifier API, enforced via Toki
 | Agent UUID hyperlinks in failure list | One-click drill-down from failure to agent detail eliminates manual navigation; uses React Router `<Link>` for SPA navigation without full reload | FR-082 |
 | Inline copy-to-clipboard button in Raw Data source selector | Single compact button adjacent to filter group copies whichever JSON view is active; uses Clipboard API with 2s checkmark feedback for confirmation; avoids per-view copy buttons to reduce clutter | FR-083 |
 | Clickable KPI cards with drill-down navigation | Each `KpiCard` accepts an optional `linkTo` prop (route string); when set, the card renders as a React Router `<Link>`, shows pointer cursor and hover highlight, and navigates to the target view (with optional query params for pre-applied filters) | FR-084 |
+| Attestation Analytics KPI cards as in-page result filter toggles | The Failed and Timed Out cards on the Attestations view reuse the `KpiCard` interactive affordances (pointer cursor, hover highlight, selected state) but toggle a client-side result filter instead of navigating; the filter scopes the page's charts and lists to failed or timed-out attestations (TIMEOUT 103) and is mirrored in the `?result=` query parameter for deep-linking; Successful, Average Latency, and Success Rate cards remain static, so the toggle mode is opt-in per card | FR-110 |
 | Domain-specific repository traits (not generic CRUD) | Each domain has unique query patterns (alert lifecycle transitions, audit hash-chain append, policy version diffing); generic `Repository<T>` would force awkward extensions or lose type safety; domain traits document the exact persistence contract | FR-047, FR-024, FR-034, FR-061 |
 | Repository traits enforce SR-013 at the type level | No repository method accepts raw TPM quotes, IMA logs, or PoP tokens; the API surface makes it structurally impossible to persist forbidden data, eliminating a class of compliance bugs | SR-013, SR-014 |
 | `CacheBackend` trait with `InMemoryCacheBackend` fallback | Decouples handlers from Redis; enables testing without Redis, graceful degradation when Redis is unavailable (NFR-016), and single-node deployments without external cache dependencies | NFR-016, NFR-019 |
@@ -1866,8 +1867,11 @@ Maximum 5 parallel concurrent log fetches to the Verifier API, enforced via Toki
 | FR-107 | 3.1.4, 5.1 | Browser/OS keystore client certificate handling; no proxy; inline import guidance on certificate errors |
 | FR-108 | 3.5.6, 3.8.2 | Frontend-issued 1s health probes, error surfaces with failing URL, retry affordance, stale-data marking |
 | FR-109 | 3.4.3, 3.5.6, 3.6.1 | Delete confirmation dialog checkbox (default unchecked); `remove_registration` flag on `POST /api/agents/:id/actions/delete` and `POST /api/agents/bulk`; backend chains `DELETE {registrarUrl}/v2/agents/:id` after the Verifier delete (frontend-issued in Direct Mode); Registrar 404 idempotent no-op; failure warning with retry, no Verifier rollback; separate audit entries per deletion |
+| FR-110 | 3.2.2 | `KpiCard.tsx`: filter toggle mode — Failed/Timed Out cards on Attestations view apply a client-side result filter (pointer cursor, hover highlight, selected state) without navigation; hourly bar chart, failure reason breakdown, failure categorization list (FR-025), and top failing agents scoped to the active result; `?result=failed|timed_out` query parameter for deep links |
 
 <!-- CHANGED: Added FR-109 row for chained delete with optional Registrar registration removal -->
+
+<!-- CHANGED: Added FR-110 row — Attestation Analytics Failed/Timed Out KPI cards act as in-page result filters -->
 
 ### 6.2 Non-Functional Requirements
 
