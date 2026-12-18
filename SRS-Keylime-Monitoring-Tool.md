@@ -145,8 +145,12 @@ The System transforms Keylime from a CLI-driven security tool into a visual oper
 | FR-108 | Direct Mode Verifier/Registrar reachability, error handling, and stale-data marking | MUST | Integration Status - Backend Connectivity |
 | FR-109 | Chained delete: optional Registrar registration removal offered in the delete confirmation dialog | MUST | Agent Detail - Overview Panel |
 | FR-110 | Attestation Analytics KPI result filtering via clickable Failed and Timed Out cards | MUST | Attestation Analytics - Overview Dashboard |
+| FR-111 | Paginated failure categorization list with entries-per-page selector on the Attestations view | MUST | Attestation Analytics - Failure Analysis |
+| FR-112 | Server-side pagination on the failure list API (page and page size parameters) | MUST | Attestation Analytics - Failure Analysis |
 
 <!-- CHANGED: Added FR-102 through FR-108 for Direct Mode — backend-less frontend operating directly against Verifier/Registrar APIs -->
+
+<!-- CHANGED: Added FR-111 and FR-112 for paginating the failure categorization list — the frontend renders the list in pages with an entries-per-page selector and the backend failure list endpoint accepts page and page size parameters, so Attestations page load time no longer scales with the total failure count -->
 
 <!-- CHANGED: Added FR-109 for chained delete — the delete confirmation dialog offers an optional Registrar registration removal step, mirroring the separate delete/regdelete semantics of upstream keylime_tenant -->
 
@@ -988,7 +992,9 @@ Feature: Attestation Analytics Overview
 
 ### FR-025: Failure Categorization
 
-**Description:** The System MUST categorize attestation failures by type and severity: Quote Invalid (Critical), Policy Violation (Critical), Evidence Chain broken (Critical), Boot Violation (High), Timeout (Medium), PCR Mismatch (Medium), and Clock Skew (Low). Each failure type MUST include a description and common cause.
+<!-- CHANGED: Added cross-reference to FR-111 (paginated failure categorization list) and FR-112 (paginated failure list API) so the list no longer loads the full failure set -->
+
+**Description:** The System MUST categorize attestation failures by type and severity: Quote Invalid (Critical), Policy Violation (Critical), Evidence Chain broken (Critical), Boot Violation (High), Timeout (Medium), PCR Mismatch (Medium), and Clock Skew (Low). Each failure type MUST include a description and common cause. The failure categorization list MUST be displayed paginated with an entries-per-page selector per FR-111 and MUST be served page by page by the paginated failure list API per FR-112.
 
 **Trace:** Attestation Analytics - Failure Analysis
 
@@ -3669,6 +3675,118 @@ Feature: Attestation Analytics KPI Result Filtering via Clickable Cards
     Then the timed-out-attestation filter SHOULD be active on load
 ```
 
+### FR-111: Paginated Failure Categorization List
+
+<!-- CHANGED: Added FR-111 so the failure categorization list on the Attestations view is rendered paginated with an entries-per-page selector, mirroring the Agent List Pagination pattern (FR-013); loading the full unbounded failure list made Attestations page load time scale with the total failure count -->
+
+**Description:** The failure categorization list on the Attestation Analytics view (FR-025) MUST be displayed paginated. The System MUST fetch only the entries of the current page from the paginated failure list API (FR-112) and MUST NOT load the complete failure set to render a page. The list MUST provide an "entries per page" selector offering the page sizes 10, 25, 50, and 100, defaulting to 25. The list MUST provide page navigation controls (First, Previous, Next, Last) and a footer displaying the current page range, total failure count, and total page count. Changing the page or the page size MUST fetch the corresponding page from the backend. Changing or clearing the active result filter (FR-110) MUST reset the list to page 1, and filtered requests MUST be scoped server-side so that pagination composes with the filter. Agent ID hyperlinks (FR-082) MUST remain navigable on every page. The selected page size SHOULD persist across visits to the view. The current page and page size SHOULD be reflected in the URL query string (e.g., `/attestations?result=failed&page=2&page_size=50`) so that deep links and page reloads preserve the pagination state.
+
+**Trace:** Attestation Analytics - Failure Analysis; FR-025 (Failure Categorization); FR-013 (Agent List Pagination); FR-082 (Agent ID Hyperlinks in Failure Categorization List); FR-110 (Attestation Analytics KPI Result Filtering via Clickable Cards)
+
+```gherkin
+Feature: Paginated Failure Categorization List
+
+  Scenario: First page is loaded on view entry
+    Given 500 attestation failures are recorded
+    When the user navigates to the Attestation Analytics view
+    Then the failure categorization list MUST display failures 1-25
+    And the footer MUST show "Showing 1-25 of 500 failures | Page 1 of 20"
+    And only the entries of the requested page MUST be fetched from the backend
+
+  Scenario: Navigate to the next page
+    Given the failure categorization list displays page 1 with a page size of 25
+    When the user clicks "Next Page"
+    Then failures 26-50 MUST be displayed
+    And the footer MUST show "Showing 26-50 of 500 failures | Page 2 of 20"
+
+  Scenario: Navigate beyond the last page
+    Given the failure categorization list displays the last page
+    When the user views the "Next Page" control
+    Then the "Next Page" control MUST be disabled
+
+  Scenario: Change the entries per page
+    Given the failure categorization list displays page 1 with a page size of 25
+    When the user selects "50" in the "entries per page" selector
+    Then the list MUST display failures 1-50
+    And the footer MUST show "Showing 1-50 of 500 failures | Page 1 of 10"
+
+  Scenario: Entries per page selector defaults and options
+    Given the user has never changed the entries per page selection
+    When the user opens the Attestation Analytics view
+    Then the "entries per page" selector MUST default to 25
+    And the selector MUST offer the options 10, 25, 50, and 100
+
+  Scenario: Changing the result filter resets pagination
+    Given the failed-attestation filter (FR-110) is inactive
+    And the failure categorization list displays page 3
+    When the user clicks the "Failed" KPI card
+    Then the list MUST display the first page of failures matching the failed-attestation filter
+    And the pagination metadata MUST reflect the filtered total
+
+  Scenario: Empty failure list state
+    Given no attestation failures are recorded
+    When the user navigates to the Attestation Analytics view
+    Then the failure categorization list MUST display an empty state
+    And the pagination controls MUST be hidden or disabled
+
+  Scenario: Pagination state is preserved in the URL
+    Given the failure categorization list displays page 2 with a page size of 50 and the failed-attestation filter active
+    When the user reloads the page or opens the URL in a new tab
+    Then page 2 with a page size of 50 and the failed-attestation filter SHOULD be active on load
+```
+
+### FR-112: Paginated Failure List API
+
+<!-- CHANGED: Added FR-112 so the backend failure list endpoint returns failures page by page with page number and page size parameters, bounding response payloads when the failure count is high -->
+
+**Description:** The backend failure list endpoint `GET /api/attestations/failures` MUST support server-side pagination via the query parameters `page` (1-based, default: 1) and `page_size` (default: 25), and MUST return the standard paginated response wrapper containing `items`, `page`, `page_size`, `total_items`, and `total_pages`. The endpoint MUST accept the attestation result filter (`result=failed|timed_out`, per FR-110) so that pagination composes with the KPI card filtering, and pagination MUST compose with every other failure filter the endpoint supports. The endpoint MUST always return a paginated response; no unbounded full-list response mode MUST be offered. The backend MUST validate the pagination parameters: `page` or `page_size` values below 1 MUST be rejected with a 400 Bad Request error. The `page_size` MUST be capped at a configurable maximum (default: 100); requested page sizes above the cap MUST be served with the cap. A `page` beyond the last page MUST return an empty `items` array with the correct `total_items` and `total_pages` values rather than an error.
+
+**Trace:** Attestation Analytics - Failure Analysis; FR-025 (Failure Categorization); FR-111 (Paginated Failure Categorization List); FR-110 (Attestation Analytics KPI Result Filtering via Clickable Cards)
+
+```gherkin
+Feature: Paginated Failure List API
+
+  Scenario: Return the requested page
+    Given 500 attestation failures are recorded
+    When the client requests GET /api/attestations/failures?page=2&page_size=25
+    Then the response MUST contain failures 26-50 in the items array
+    And the pagination metadata MUST show page 2, page_size 25, total_items 500, and total_pages 20
+
+  Scenario: Default pagination parameters
+    Given 500 attestation failures are recorded
+    When the client requests GET /api/attestations/failures without pagination parameters
+    Then the response MUST contain the first 25 failures
+    And the pagination metadata MUST show page 1 and page_size 25
+
+  Scenario: Reject invalid pagination parameters
+    When the client requests GET /api/attestations/failures with page=0 or page_size=0
+    Then the backend MUST respond with 400 Bad Request
+    And the error MUST identify the invalid parameter
+
+  Scenario: Cap an excessive page size
+    Given the maximum page size is 100
+    When the client requests GET /api/attestations/failures?page_size=5000
+    Then the response MUST be served with a page size of 100
+    And the pagination metadata MUST show page_size 100
+
+  Scenario: Page beyond the last page
+    Given 500 attestation failures are recorded with a page size of 25
+    When the client requests GET /api/attestations/failures?page=21
+    Then the response MUST contain an empty items array
+    And the pagination metadata MUST still show total_items 500 and total_pages 20
+
+  Scenario: Pagination composes with the result filter
+    Given 500 attestation failures are recorded of which 33 are failed attestations
+    When the client requests GET /api/attestations/failures?result=failed&page_size=25
+    Then the items array MUST contain only failed attestations
+    And the pagination metadata MUST show total_items 33 and total_pages 2
+
+  Scenario: Response size is bounded regardless of failure volume
+    Given 100,000 attestation failures are recorded
+    When the client requests GET /api/attestations/failures
+    Then the response MUST contain at most 25 items
+```
+
 ---
 
 ## 4. Non-Functional Requirements Detail
@@ -5159,6 +5277,10 @@ As defined in the source presentation, the implementation follows three phases:
 <!-- CHANGED: Added phase mapping for FR-109 (chained delete) -->
 
 **Chained Delete:** FR-109 extends the Phase 1 agent delete action (FR-019, FR-016) with an optional Registrar registration removal step in the delete confirmation dialog; its Direct Mode variant lands with FR-105 in Phase 3. It introduces no new screens — only a confirmation-dialog option, a backend chaining step in the delete action handler, and a warning-with-retry surface for Registrar deletion failures.
+
+<!-- CHANGED: Added phase mapping for FR-111 and FR-112 (paginated failure categorization list) -->
+
+**Paginated Failure List:** FR-111 and FR-112 extend the Phase 2 "attestation analytics" scope: the failure categorization list on the Attestations view moves from an unbounded list to a paginated list with an entries-per-page selector, and the failure list endpoint gains server-side `page`/`page_size` parameters. They introduce no new screens — pagination controls on the existing Attestation Analytics view and pagination parameters on the existing `GET /api/attestations/failures` endpoint — and are motivated by Attestations page load time growing with the total failure count.
 
 **Trace:** Implementation Roadmap
 

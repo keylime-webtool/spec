@@ -318,7 +318,7 @@ keylime-webtool-frontend/src/
 +-- pages/
     +-- Dashboard/             Fleet overview with KPIs, charts, fallback KPIs (FR-001)
     +-- Agents/                Agent list with error state, detail with timeline (FR-012..FR-023)
-    +-- Attestations/          Attestation analytics (FR-024..FR-032); Failed/Timed Out KPI cards as in-page result filters (FR-110)
+    +-- Attestations/          Attestation analytics (FR-024..FR-032); Failed/Timed Out KPI cards as in-page result filters (FR-110); paginated failure categorization list with entries-per-page selector (FR-111)
     +-- Policies/              Policy management with linked agent counts (FR-033..FR-038)
     +-- Certificates/          Certificate lifecycle (FR-050..FR-053)
     +-- Alerts/                Alert dashboard (FR-047..FR-049)
@@ -803,6 +803,8 @@ pub trait AttestationRepository: Send + Sync {
 }
 ```
 
+`FailureFilter` carries the requested `page`/`page_size` and the attestation result filter (FR-110), so `list_failures` performs server-side pagination (FR-112): implementations MUST cap `page_size` (default maximum: 100) and MUST return an empty page — not an error — for pages beyond `total_pages`. The handler exposes no unbounded full-list mode; the response always uses the `PaginatedResponse` wrapper (3.4.2).
+
 ```rust
 #[async_trait]
 pub trait PolicyRepository: Send + Sync {
@@ -957,7 +959,7 @@ All list endpoints use a standard pagination wrapper inside `data`:
 |   +-- GET /                    List attestation results (FR-024)
 |   +-- GET /summary             Attestation KPIs (FR-024)
 |   +-- GET /timeline            Hourly timeline (FR-024)
-|   +-- GET /failures            Failure categorization (FR-025)
+|   +-- GET /failures            Failure categorization, server-side paginated via page/page_size and composable result filter (FR-025, FR-110, FR-112)
 |   +-- GET /incidents           Correlated incidents (FR-026)
 |   +-- GET /incidents/:id       Incident detail (FR-027)
 |   +-- POST /incidents/:id/rollback  Policy rollback (FR-028)
@@ -1706,6 +1708,7 @@ Maximum 5 parallel concurrent log fetches to the Verifier API, enforced via Toki
 | Inline copy-to-clipboard button in Raw Data source selector | Single compact button adjacent to filter group copies whichever JSON view is active; uses Clipboard API with 2s checkmark feedback for confirmation; avoids per-view copy buttons to reduce clutter | FR-083 |
 | Clickable KPI cards with drill-down navigation | Each `KpiCard` accepts an optional `linkTo` prop (route string); when set, the card renders as a React Router `<Link>`, shows pointer cursor and hover highlight, and navigates to the target view (with optional query params for pre-applied filters) | FR-084 |
 | Attestation Analytics KPI cards as in-page result filter toggles | The Failed and Timed Out cards on the Attestations view reuse the `KpiCard` interactive affordances (pointer cursor, hover highlight, selected state) but toggle a client-side result filter instead of navigating; the filter scopes the page's charts and lists to failed or timed-out attestations (TIMEOUT 103) and is mirrored in the `?result=` query parameter for deep-linking; Successful, Average Latency, and Success Rate cards remain static, so the toggle mode is opt-in per card | FR-110 |
+| Server-side pagination of the failure categorization list | The Attestations view previously loaded every recorded failure before rendering; bounding each response to a single page keeps initial load time constant as failure volume grows, reuses the standard `PaginatedResponse` wrapper and the FR-013 list pagination interaction pattern, and composes with the FR-110 result filter | FR-111, FR-112 |
 | Domain-specific repository traits (not generic CRUD) | Each domain has unique query patterns (alert lifecycle transitions, audit hash-chain append, policy version diffing); generic `Repository<T>` would force awkward extensions or lose type safety; domain traits document the exact persistence contract | FR-047, FR-024, FR-034, FR-061 |
 | Repository traits enforce SR-013 at the type level | No repository method accepts raw TPM quotes, IMA logs, or PoP tokens; the API surface makes it structurally impossible to persist forbidden data, eliminating a class of compliance bugs | SR-013, SR-014 |
 | `CacheBackend` trait with `InMemoryCacheBackend` fallback | Decouples handlers from Redis; enables testing without Redis, graceful degradation when Redis is unavailable (NFR-016), and single-node deployments without external cache dependencies | NFR-016, NFR-019 |
@@ -1867,11 +1870,15 @@ Maximum 5 parallel concurrent log fetches to the Verifier API, enforced via Toki
 | FR-107 | 3.1.4, 5.1 | Browser/OS keystore client certificate handling; no proxy; inline import guidance on certificate errors |
 | FR-108 | 3.5.6, 3.8.2 | Frontend-issued 1s health probes, error surfaces with failing URL, retry affordance, stale-data marking |
 | FR-109 | 3.4.3, 3.5.6, 3.6.1 | Delete confirmation dialog checkbox (default unchecked); `remove_registration` flag on `POST /api/agents/:id/actions/delete` and `POST /api/agents/bulk`; backend chains `DELETE {registrarUrl}/v2/agents/:id` after the Verifier delete (frontend-issued in Direct Mode); Registrar 404 idempotent no-op; failure warning with retry, no Verifier rollback; separate audit entries per deletion |
-| FR-110 | 3.2.2 | `KpiCard.tsx`: filter toggle mode — Failed/Timed Out cards on Attestations view apply a client-side result filter (pointer cursor, hover highlight, selected state) without navigation; hourly bar chart, failure reason breakdown, failure categorization list (FR-025), and top failing agents scoped to the active result; `?result=failed|timed_out` query parameter for deep links |
+| FR-110 | 3.2.2 | `KpiCard.tsx`: filter toggle mode — Failed/Timed Out cards on Attestations view apply a client-side result filter (pointer cursor, hover highlight, selected state) without navigation; hourly bar chart, failure reason breakdown, failure categorization list (FR-025), and top failing agents scoped to the active result; `?result=failed|timed_out` query parameter for deep links; the failure categorization list composes the filter with server-side pagination (FR-111, FR-112) |
+| FR-111 | 3.2.2, 3.4.2 | `Attestations.tsx` failure categorization list rendered server-side paginated (FR-112): entries-per-page selector (10/25/50/100, default 25), First/Previous/Next/Last navigation, "Showing X-Y of Z failures \| Page N of M" footer, reset to page 1 on result filter change (FR-110), agent hyperlinks (FR-082) on every page, `?page=`/`?page_size=` query parameters for deep links |
+| FR-112 | 3.3.11, 3.4.2, 3.4.3 | `GET /api/attestations/failures` accepts `page`/`page_size`/`result` query parameters; `FailureFilter` carries pagination state through `AttestationRepository::list_failures`; responses use the `PaginatedResponse<AttestationFailure>` wrapper; `page_size` capped at 100, values below 1 rejected with 400, pages beyond `total_pages` return empty items with correct totals |
 
 <!-- CHANGED: Added FR-109 row for chained delete with optional Registrar registration removal -->
 
 <!-- CHANGED: Added FR-110 row — Attestation Analytics Failed/Timed Out KPI cards act as in-page result filters -->
+
+<!-- CHANGED: Added FR-111 and FR-112 rows — the failure categorization list on the Attestations view is paginated client-side with an entries-per-page selector and served page by page by the failure list API; FR-110 row amended to note the filter composes with server-side pagination on the failure list -->
 
 ### 6.2 Non-Functional Requirements
 
