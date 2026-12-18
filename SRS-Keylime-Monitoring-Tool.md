@@ -3701,7 +3701,9 @@ Feature: Attestation Analytics KPI Result Filtering via Clickable Cards
 
 <!-- CHANGED: Amended FR-111 — the paginated list is now the unified Failures list (FR-114), the view's only failure list; pagination behaviour is unchanged -->
 
-**Description:** The unified Failures list (FR-114), formerly the failure categorization list, on the Attestation Analytics view (FR-025) MUST be displayed paginated. The System MUST fetch only the entries of the current page from the paginated failure list API (FR-112) and MUST NOT load the complete failure set to render a page. The list MUST provide an "entries per page" selector offering the page sizes 10, 25, 50, and 100, defaulting to 25. The list MUST provide page navigation controls (First, Previous, Next, Last) and a footer displaying the current page range, total failure count, and total page count. Changing the page or the page size MUST fetch the corresponding page from the backend. Changing or clearing the active result filter (FR-110) MUST reset the list to page 1, and filtered requests MUST be scoped server-side so that pagination composes with the filter. Agent ID hyperlinks (FR-082) MUST remain navigable on every page. The selected page size SHOULD persist across visits to the view. The current page and page size SHOULD be reflected in the URL query string (e.g., `/attestations?result=failed&page=2&page_size=50`) so that deep links and page reloads preserve the pagination state.
+<!-- CHANGED: Amended FR-111 — the "entries per page" selector now also offers a compact 5-entry option (page sizes 5, 10, 25, 50, and 100) and defaults to 5, so short failure lists can be scanned without scrolling through the 10-entry minimum; the backend pagination contract is unchanged apart from the aligned default page_size (FR-112) -->
+
+**Description:** The unified Failures list (FR-114), formerly the failure categorization list, on the Attestation Analytics view (FR-025) MUST be displayed paginated. The System MUST fetch only the entries of the current page from the paginated failure list API (FR-112) and MUST NOT load the complete failure set to render a page. The list MUST provide an "entries per page" selector offering the page sizes 5, 10, 25, 50, and 100, defaulting to 5. The list MUST provide page navigation controls (First, Previous, Next, Last) and a footer displaying the current page range, total failure count, and total page count. Changing the page or the page size MUST fetch the corresponding page from the backend. Changing or clearing the active result filter (FR-110) MUST reset the list to page 1, and filtered requests MUST be scoped server-side so that pagination composes with the filter. Agent ID hyperlinks (FR-082) MUST remain navigable on every page. The selected page size SHOULD persist across visits to the view. The current page and page size SHOULD be reflected in the URL query string (e.g., `/attestations?result=failed&page=2&page_size=50`) so that deep links and page reloads preserve the pagination state.
 
 **Trace:** Attestation Analytics - Failure Analysis; FR-025 (Failure Categorization); FR-013 (Agent List Pagination); FR-082 (Agent ID Hyperlinks in Failure Categorization List); FR-110 (Attestation Analytics KPI Result Filtering via Clickable Cards); FR-114 (Unified Failures List)
 
@@ -3711,8 +3713,8 @@ Feature: Paginated Failure Categorization List
   Scenario: First page is loaded on view entry
     Given 500 attestation failures are recorded
     When the user navigates to the Attestation Analytics view
-    Then the failure categorization list MUST display failures 1-25
-    And the footer MUST show "Showing 1-25 of 500 failures | Page 1 of 20"
+    Then the failure categorization list MUST display failures 1-5
+    And the footer MUST show "Showing 1-5 of 500 failures | Page 1 of 100"
     And only the entries of the requested page MUST be fetched from the backend
 
   Scenario: Navigate to the next page
@@ -3732,11 +3734,18 @@ Feature: Paginated Failure Categorization List
     Then the list MUST display failures 1-50
     And the footer MUST show "Showing 1-50 of 500 failures | Page 1 of 10"
 
+  Scenario: Select the compact 5-entry page size
+    Given the failure categorization list displays page 1 with a page size of 25
+    And 500 attestation failures are recorded
+    When the user selects "5" in the "entries per page" selector
+    Then the list MUST display failures 1-5
+    And the footer MUST show "Showing 1-5 of 500 failures | Page 1 of 100"
+
   Scenario: Entries per page selector defaults and options
     Given the user has never changed the entries per page selection
     When the user opens the Attestation Analytics view
-    Then the "entries per page" selector MUST default to 25
-    And the selector MUST offer the options 10, 25, 50, and 100
+    Then the "entries per page" selector MUST default to 5
+    And the selector MUST offer the options 5, 10, 25, 50, and 100
 
   Scenario: Changing the result filter resets pagination
     Given the failed-attestation filter (FR-110) is inactive
@@ -3763,7 +3772,9 @@ Feature: Paginated Failure Categorization List
 
 <!-- CHANGED: Amended FR-112 — this endpoint is now the sole data source for the unified Failures list (FR-114); the contract rules and the AttestationFailure item schema (agent_id, failure_type, detail, severity, timestamp) are unchanged and are not extended for FR-114 -->
 
-**Description:** The backend failure list endpoint `GET /api/attestations/failures` MUST support server-side pagination via the query parameters `page` (1-based, default: 1) and `page_size` (default: 25), and MUST return the standard paginated response wrapper containing `items`, `page`, `page_size`, `total_items`, and `total_pages`. This endpoint MUST be the sole data source for the unified Failures list (FR-114) on the Attestation Analytics view. The endpoint MUST accept the attestation result filter (`result=failed|timed_out`, per FR-110) so that pagination composes with the KPI card filtering, and pagination MUST compose with every other failure filter the endpoint supports. The endpoint MUST always return a paginated response; no unbounded full-list response mode MUST be offered. The backend MUST validate the pagination parameters: `page` or `page_size` values below 1 MUST be rejected with a 400 Bad Request error. The `page_size` MUST be capped at a configurable maximum (default: 100); requested page sizes above the cap MUST be served with the cap. A `page` beyond the last page MUST return an empty `items` array with the correct `total_items` and `total_pages` values rather than an error.
+<!-- CHANGED: Amended FR-112 — the default page_size is now 5, aligned with the FR-111 entries-per-page selector default; validation, the configurable cap (default maximum: 100), and the response contract are unchanged -->
+
+**Description:** The backend failure list endpoint `GET /api/attestations/failures` MUST support server-side pagination via the query parameters `page` (1-based, default: 1) and `page_size` (default: 5), and MUST return the standard paginated response wrapper containing `items`, `page`, `page_size`, `total_items`, and `total_pages`. This endpoint MUST be the sole data source for the unified Failures list (FR-114) on the Attestation Analytics view. The endpoint MUST accept the attestation result filter (`result=failed|timed_out`, per FR-110) so that pagination composes with the KPI card filtering, and pagination MUST compose with every other failure filter the endpoint supports. The endpoint MUST always return a paginated response; no unbounded full-list response mode MUST be offered. The backend MUST validate the pagination parameters: `page` or `page_size` values below 1 MUST be rejected with a 400 Bad Request error. The `page_size` MUST be capped at a configurable maximum (default: 100); requested page sizes above the cap MUST be served with the cap. A `page` beyond the last page MUST return an empty `items` array with the correct `total_items` and `total_pages` values rather than an error.
 
 **Trace:** Attestation Analytics - Failure Analysis; FR-025 (Failure Categorization); FR-111 (Paginated Failure Categorization List); FR-110 (Attestation Analytics KPI Result Filtering via Clickable Cards); FR-114 (Unified Failures List)
 
@@ -3779,8 +3790,8 @@ Feature: Paginated Failure List API
   Scenario: Default pagination parameters
     Given 500 attestation failures are recorded
     When the client requests GET /api/attestations/failures without pagination parameters
-    Then the response MUST contain the first 25 failures
-    And the pagination metadata MUST show page 1 and page_size 25
+    Then the response MUST contain the first 5 failures
+    And the pagination metadata MUST show page 1 and page_size 5
 
   Scenario: Reject invalid pagination parameters
     When the client requests GET /api/attestations/failures with page=0 or page_size=0
@@ -3808,7 +3819,7 @@ Feature: Paginated Failure List API
   Scenario: Response size is bounded regardless of failure volume
     Given 100,000 attestation failures are recorded
     When the client requests GET /api/attestations/failures
-    Then the response MUST contain at most 25 items
+    Then the response MUST contain at most 5 items
 ```
 
 ### FR-113: "Show All" Attestations Reset Control
