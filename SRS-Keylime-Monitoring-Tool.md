@@ -965,7 +965,9 @@ Feature: Cross-Tab Navigation
 
 <!-- CHANGED: Amended FR-024 — the former "top failing agents" ranked list is superseded by the single unified Failures list (FR-114), which renders individual failure events ordered newest-first rather than agents ranked by failure count; FR-024 no longer requires a separate ranked list -->
 
-**Description:** The System MUST provide an attestation analytics overview displaying: total successful attestations, total failed attestations, total timed-out attestations, average latency, and success rate as summary KPIs; an hourly attestation volume bar chart; a failure reason breakdown (donut chart); a latency distribution histogram; and a single unified Failures list per FR-114. The System MUST NOT render a separate "top failing agents" ranked list: that notion is superseded by FR-114, whose chronological per-event ordering semantics are defined there. The hourly attestation volume bar chart MUST render three visually distinct categories: successful (green), failed (red), and timed-out (orange). Timed-out attestations represent push-mode agents that stopped submitting attestations (TIMEOUT state 103), as distinguished from agents that explicitly failed attestation (FAIL state 101).
+<!-- CHANGED: Amended FR-024 — the hourly attestation volume bar chart MUST be vertically centered in its container panel; its vertical position was previously unspecified, so the chart was top-aligned and concentrated all surplus panel space below it when the panel was taller than the chart (e.g. when the adjacent unified Failures list (FR-114) stretches the row) -->
+
+**Description:** The System MUST provide an attestation analytics overview displaying: total successful attestations, total failed attestations, total timed-out attestations, average latency, and success rate as summary KPIs; an hourly attestation volume bar chart; a failure reason breakdown (donut chart); a latency distribution histogram; and a single unified Failures list per FR-114. The System MUST NOT render a separate "top failing agents" ranked list: that notion is superseded by FR-114, whose chronological per-event ordering semantics are defined there. The hourly attestation volume bar chart MUST render three visually distinct categories: successful (green), failed (red), and timed-out (orange). Timed-out attestations represent push-mode agents that stopped submitting attestations (TIMEOUT state 103), as distinguished from agents that explicitly failed attestation (FAIL state 101). The hourly attestation volume bar chart MUST be vertically centered within its container panel on the Attestation Analytics view: when the panel is taller than the chart content — for example when the adjacent unified Failures list (FR-114) stretches the row the panel sits in — the chart, including its legend, MUST be centered in the available vertical space below the panel title, with the surplus space distributed above and below the chart rather than concentrated below it (top-aligned). The "Hourly Volume" panel title MUST remain at the top of the panel. Centering MUST also apply to the empty-state placeholder that replaces the chart when no timeline data is available for the selected period. Centering is a layout-only property: it MUST NOT change the chart's data, categories, colours, legend content, height, or the FR-110 result-filter series scoping, and it introduces no backend change.
 
 **Trace:** Attestation Analytics - Overview Dashboard; FR-114 (Unified Failures List)
 
@@ -985,6 +987,21 @@ Feature: Attestation Analytics Overview
     And failed attestations MUST be rendered in red
     And timed-out attestations MUST be rendered in orange
     And the chart legend MUST display all three categories
+
+  Scenario: Hourly volume chart is vertically centered in a taller panel
+    Given the "Hourly Volume" panel is taller than the chart it contains, e.g. because the adjacent unified Failures list (FR-114) is taller
+    When the user views the Attestation Analytics view
+    Then the hourly attestation volume bar chart, including its legend, MUST be vertically centered in the available space below the panel title
+    And the surplus vertical space MUST be distributed above and below the chart rather than concentrated below it
+    And the "Hourly Volume" panel title MUST remain at the top of the panel
+    And the chart data, categories, colours, and legend content MUST be unchanged
+
+  Scenario: Empty hourly volume state is vertically centered
+    Given no hourly attestation data is available for the selected period
+    And the "Hourly Volume" panel is taller than its content
+    When the user views the Attestation Analytics view
+    Then the empty-state placeholder MUST be vertically centered in the available space below the panel title
+    And the "Hourly Volume" panel title MUST remain at the top of the panel
 
   Scenario: Display unified Failures list
     Given multiple agents have recorded attestation failures at different times

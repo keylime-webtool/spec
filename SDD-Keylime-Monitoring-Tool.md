@@ -318,7 +318,7 @@ keylime-webtool-frontend/src/
 +-- pages/
     +-- Dashboard/             Fleet overview with KPIs, charts, fallback KPIs (FR-001)
     +-- Agents/                Agent list with error state, detail with timeline (FR-012..FR-023)
-    +-- Attestations/          Attestation analytics (FR-024..FR-032); Failed/Timed Out KPI cards as in-page result filters (FR-110) with "Show All" reset button (FR-113); single unified paginated Failures list with entries-per-page selector (FR-111, FR-114) served solely by GET /api/attestations/failures — the view MUST NOT fetch GET /api/attestations
+    +-- Attestations/          Attestation analytics (FR-024..FR-032); hourly volume chart vertically centered in its panel below the panel title (FR-024); Failed/Timed Out KPI cards as in-page result filters (FR-110) with "Show All" reset button (FR-113); single unified paginated Failures list with entries-per-page selector (FR-111, FR-114) served solely by GET /api/attestations/failures — the view MUST NOT fetch GET /api/attestations
     +-- Policies/              Policy management with linked agent counts (FR-033..FR-038)
     +-- Certificates/          Certificate lifecycle (FR-050..FR-053)
     +-- Alerts/                Alert dashboard (FR-047..FR-049)
@@ -1832,7 +1832,7 @@ Maximum 5 parallel concurrent log fetches to the Verifier API, enforced via Toki
 | FR-019 | 3.4.3, 3.6.1 | `POST /api/agents/:id/actions/:action` |
 | FR-020 | 3.4.3 | Agent detail tabs: timeline, TPM Policy, IMA, boot, certs, raw (with backend/registrar/verifier source selector, copy button per FR-083) |
 | FR-021 | 3.4.3 | TPM Policy tab — reads `tpm_policy` from agent detail (`GET /api/agents/:id`) |
-| FR-024 | 3.3.11, 3.4.3, 3.7.1 | `AttestationRepository` trait, `FallbackAttestationRepository`, timeline algorithm; overview now includes the unified Failures list (FR-114) instead of a separate "top failing agents" ranked list |
+| FR-024 | 3.2.2, 3.3.11, 3.4.3, 3.7.1 | `AttestationRepository` trait, `FallbackAttestationRepository`, timeline algorithm; overview now includes the unified Failures list (FR-114) instead of a separate "top failing agents" ranked list; `Attestations.tsx`: hourly volume chart (including legend) and its empty-state placeholder vertically centered in the panel below the "Hourly Volume" title (title stays at top) when the panel is taller than the chart content — layout-only flex centering, no data, series-filtering (FR-110), or backend change |
 | FR-025 | 3.3.4, 3.4.3 | Alert types and severity; categorized failure entries are rendered in the unified Failures list (FR-114) via `GET /api/attestations/failures` |
 | FR-026 | 3.3.6 | Failure correlation types |
 | FR-029 | 3.4.3 | `GET /api/attestations/push-mode` |
@@ -1911,6 +1911,8 @@ Maximum 5 parallel concurrent log fetches to the Verifier API, enforced via Toki
 <!-- CHANGED: Added FR-114 row (3.2.2, 3.4.2, 3.4.3) — unified Failures list consolidates the failure categorization and stored-records lists into the single FR-112 paginated list, superseding FR-024's ranked top-failing-agents list with newest-first ordering and deprecating GET /api/attestations for the Attestations view; FR-024, FR-025, FR-082, FR-110, FR-111, FR-112, and FR-113 rows amended to point at FR-114 -->
 
 <!-- CHANGED: Amended FR-111 and FR-112 rows — the entries-per-page selector now also offers a compact 5-entry option (5/10/25/50/100) and defaults to 5, and the aligned API default page_size is 5; validation and the 100 cap are unchanged -->
+
+<!-- CHANGED: Amended FR-024 row — the hourly volume chart (and its empty-state placeholder) must be vertically centered in its panel below the panel title per amended FR-024; layout-only frontend change, no backend impact, so the row gains the 3.2.2 frontend view reference -->
 
 ### 6.2 Non-Functional Requirements
 
