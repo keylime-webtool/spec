@@ -1832,102 +1832,112 @@ Maximum 5 parallel concurrent log fetches to the Verifier API, enforced via Toki
 <!-- CHANGED: Traceability matrix updated — FR-096 through FR-101, NFR-029, and SR-031 added for notification ingestion, alert alignment, and delivery -->
 <!-- CHANGED: Traceability matrix updated — FR-063 added, mapping the Prometheus /metrics scrape endpoint and its background collector to design view 3.4.3 -->
 <!-- CHANGED: Traceability matrix updated — FR-102 through FR-108, NFR-030, and SR-032 added for Direct Mode -->
+<!-- CHANGED: Added Status column to the Section 6 tables with a controlled vocabulary (Implemented / Partial / Not implemented / Removed) and initial evidence-based values; update Status when implementation state changes -->
+
+**Status semantics:** The `Status` column records implementation state and MUST be updated whenever a requirement's implementation state changes:
+
+* `Implemented` — functional path shipped in the deployment mode(s) the requirement targets
+* `Partial` — surface exists but a core path is stub, placeholder, synthetic, or config-only
+* `Not implemented` — no functional path yet (design only)
+* `Removed` — requirement withdrawn from the SRS
+
+Status records implementation, not verification: a requirement is *verified* only via its Gherkin scenarios in the SRS and the corresponding BDD tags in `keylime-webtool-test`. Not every active SRS requirement has a §6 row yet; absence of a row is not a status.
 
 ### 6.1 Functional Requirements
 
-| SRS Req | SDD Section | Design Element |
-|---------|-------------|----------------|
-| FR-001 | 3.4.3, 3.7.2 | `GET /api/kpis`, KPI fallback computation |
-| FR-002 | 3.8.2 | Visualization settings: `refreshInterval` (default 30s) |
-| FR-003 | 3.2.2, 3.4.5 | Sidebar component with 10 navigation modules |
-| FR-004 | 3.4.3 | `GET /api/agents/search` |
-| FR-005 | 3.4.3, 3.7.1 | Time range query parameter `?range=` |
-| FR-006 | 3.8.2 | Visualization settings: `autoRefresh` toggle |
-| FR-007 | 3.4.3 | Export endpoints (audit, compliance) |
-| FR-008 | 3.8.2 | `visualizationStore`: theme in localStorage, `data-theme` attribute |
-| FR-009 | 3.4.3 | `GET /api/alerts/notifications` |
-| FR-010 | 3.3.9 | Notification model with channel and delivery status |
-| FR-011 | 3.3.4, 3.4.3, 3.5.4 | `PUT /api/alerts/thresholds`; backend threshold evaluation inside the FR-087 observation cycle over the FR-001 fleet snapshot and per-agent consecutive counters, edge-triggered via FR-115 dedup |
-| FR-012 | 3.3.2, 3.4.3 | Agent summary model, `GET /api/agents` |
-| FR-013 | 3.4.2 | Paginated response format |
-| FR-014 | 3.4.3 | Agent list query params (state, ip, uuid, policy, min_failures); state filter grouped by Pull Mode (8 states) and Push Mode (4 states incl. Timeout) |
-| FR-016 | 3.4.3 | `POST /api/agents/bulk` |
-| FR-018 | 3.3.2, 3.4.3 | Full agent model, `GET /api/agents/:id` |
-| FR-019 | 3.4.3, 3.6.1 | `POST /api/agents/:id/actions/:action` |
-| FR-020 | 3.4.3 | Agent detail tabs: timeline, TPM Policy, IMA, boot, certs, raw (with backend/registrar/verifier source selector, copy button per FR-083) |
-| FR-021 | 3.4.3 | TPM Policy tab — reads `tpm_policy` from agent detail (`GET /api/agents/:id`) |
-| FR-024 | 3.2.2, 3.3.11, 3.4.3, 3.7.1 | `AttestationRepository` trait, `FallbackAttestationRepository`, timeline algorithm; overview now includes the unified Failures list (FR-114) instead of a separate "top failing agents" ranked list; `Attestations.tsx`: hourly volume chart (including legend) and its empty-state placeholder vertically centered in the panel below the "Hourly Volume" title (title stays at top) when the panel is taller than the chart content — layout-only flex centering, no data, series-filtering (FR-110), or backend change |
-| FR-025 | 3.3.4, 3.4.3 | Alert types and severity; categorized failure entries are rendered in the unified Failures list (FR-114) via `GET /api/attestations/failures` |
-| FR-026 | 3.3.6 | Failure correlation types |
-| FR-029 | 3.4.3 | `GET /api/attestations/push-mode` |
-| FR-030 | 3.3.6, 3.4.3 | Pipeline stages, `GET /api/attestations/pipeline/:id` |
-| FR-033 | 3.3.7, 3.4.3 | Policy model with kind discriminator |
-| FR-034 | 3.3.11, 3.4.3 | `PolicyRepository` trait, policy CRUD endpoints |
-| FR-035 | 3.3.11, 3.4.3 | `PolicyRepository::list_versions/diff/rollback` |
-| FR-037 | 3.4.3 | `GET /api/policies/assignment-matrix` |
-| FR-038 | 3.4.3 | `POST /api/policies/:id/impact` |
+| SRS Req | SDD Section | Design Element | Status |
+|---------|-------------|--------------|--------|
+| FR-001 | 3.4.3, 3.7.2 | `GET /api/kpis`, KPI fallback computation | Implemented |
+| FR-002 | 3.8.2 | Visualization settings: `refreshInterval` (default 30s) | Partial |
+| FR-003 | 3.2.2, 3.4.5 | Sidebar component with 10 navigation modules | Implemented |
+| FR-004 | 3.4.3 | `GET /api/agents/search` | Implemented |
+| FR-005 | 3.4.3, 3.7.1 | Time range query parameter `?range=` | Implemented |
+| FR-006 | 3.8.2 | Visualization settings: `autoRefresh` toggle | Implemented |
+| FR-007 | 3.4.3 | Export endpoints (audit, compliance) | Partial |
+| FR-008 | 3.8.2 | `visualizationStore`: theme in localStorage, `data-theme` attribute | Implemented |
+| FR-009 | 3.4.3 | `GET /api/alerts/notifications` | Implemented |
+| FR-010 | 3.3.9 | Notification model with channel and delivery status | Partial |
+| FR-011 | 3.3.4, 3.4.3, 3.5.4 | `PUT /api/alerts/thresholds`; backend threshold evaluation inside the FR-087 observation cycle over the FR-001 fleet snapshot and per-agent consecutive counters, edge-triggered via FR-115 dedup | Partial |
+| FR-012 | 3.3.2, 3.4.3 | Agent summary model, `GET /api/agents` | Implemented |
+| FR-013 | 3.4.2 | Paginated response format | Implemented |
+| FR-014 | 3.4.3 | Agent list query params (state, ip, uuid, policy, min_failures); state filter grouped by Pull Mode (8 states) and Push Mode (4 states incl. Timeout) | Implemented |
+| FR-016 | 3.4.3 | `POST /api/agents/bulk` | Implemented |
+| FR-018 | 3.3.2, 3.4.3 | Full agent model, `GET /api/agents/:id` | Implemented |
+| FR-019 | 3.4.3, 3.6.1 | `POST /api/agents/:id/actions/:action` | Implemented |
+| FR-020 | 3.4.3 | Agent detail tabs: timeline, TPM Policy, IMA, boot, certs, raw (with backend/registrar/verifier source selector, copy button per FR-083) | Implemented |
+| FR-021 | 3.4.3 | TPM Policy tab — reads `tpm_policy` from agent detail (`GET /api/agents/:id`) | Implemented |
+| FR-024 | 3.2.2, 3.3.11, 3.4.3, 3.7.1 | `AttestationRepository` trait, `FallbackAttestationRepository`, timeline algorithm; overview now includes the unified Failures list (FR-114) instead of a separate "top failing agents" ranked list; `Attestations.tsx`: hourly volume chart (including legend) and its empty-state placeholder vertically centered in the panel below the "Hourly Volume" title (title stays at top) when the panel is taller than the chart content — layout-only flex centering, no data, series-filtering (FR-110), or backend change | Implemented |
+| FR-025 | 3.3.4, 3.4.3 | Alert types and severity; categorized failure entries are rendered in the unified Failures list (FR-114) via `GET /api/attestations/failures` | Implemented |
+| FR-026 | 3.3.6 | Failure correlation types | Partial |
+| FR-029 | 3.4.3 | `GET /api/attestations/push-mode` | Implemented |
+| FR-030 | 3.3.6, 3.4.3 | Pipeline stages, `GET /api/attestations/pipeline/:id` | Partial |
+| FR-033 | 3.3.7, 3.4.3 | Policy model with kind discriminator | Implemented |
+| FR-034 | 3.3.11, 3.4.3 | `PolicyRepository` trait, policy CRUD endpoints | Implemented |
+| FR-035 | 3.3.11, 3.4.3 | `PolicyRepository::list_versions/diff/rollback` | Implemented |
+| FR-037 | 3.4.3 | `GET /api/policies/assignment-matrix` | Implemented |
+| FR-038 | 3.4.3 | `POST /api/policies/:id/impact` | Implemented |
 <!-- CHANGED: FR-039 removed from traceability — two-person rule dropped; Admin authorization suffices -->
-| ~~FR-039~~ | — | ~~Removed — Admin authorization suffices; approval states remain only for optional change-management gating (FR-041)~~ |
-| FR-042 | 3.3.8, 3.3.11, 3.4.3 | `AuditRepository` trait, audit entry model, `GET /api/audit-log` |
-| FR-047 | 3.3.4, 3.3.11, 3.6.2 | `AlertRepository` trait, alert lifecycle state machine; alerts created exclusively via FR-115 generation |
-| FR-048 | 3.3.4, 3.6.2 | `escalation_count`/`sla_window` alert fields, Escalate transition; SLA defaults (critical 15m, warning 60m) and per-severity escalation chain semantics |
-| FR-049 | 3.3.4, 3.6.2 | `auto_resolved` flag; Auto-resolve transition gated on the FR-115 clearing condition, suppressed for manually escalated alerts |
-| FR-050 | 3.3.5, 3.4.3 | Certificate model, `GET /api/certificates` |
-| FR-051 | 3.3.5 | Certificate expiry derivation from regcount |
-| FR-054 | 3.4.3 | `GET /api/attestations/pull-mode` |
-| FR-055 | 3.4.3 | `GET /api/attestations/push-mode` |
-| FR-057 | 3.4.3, 3.7.3 | `GET /api/integrations/status` with health probes |
-| FR-059 | 3.4.3 | `GET /api/compliance/frameworks`, `/reports/:framework` |
-| FR-061 | 3.3.8, 3.3.11, 3.7.4 | `AuditRepository::append` with hash chain |
-| FR-063 | 3.4.3 | `GET /metrics` — auth-free Prometheus scrape endpoint, `SIEM_PROMETHEUS_ENABLED`-gated background collector |
-| FR-064 | 3.4.3 | `GET /api/performance/verifiers` |
-| FR-069 | 3.3.3, 3.4.3 | Agent state enumeration, `GET /api/attestations/state-machine` |
-| FR-072 | 3.3.1, 3.4.3, 3.8.1 | `Arc<RwLock<Arc<KeylimeClient>>>`, `GET/PUT /api/settings/keylime` |
-| FR-073 | 3.4.3, 3.8.1 | `GET/PUT /api/settings/certificates`, mTLS client reconstruction |
-| FR-074 | 3.2.2 | Settings page mock/production segmented control |
-| FR-075 | 3.8.1 | `SettingsStore`, TOML persistence with atomic writes; `[environment]` section for FR-116 restart-required settings |
-| FR-076 | 3.2.2 | Layout hamburger button, sidebar CSS transition |
-| FR-077 | 3.2.2, 3.7.3 | 1s polling via `refetchInterval`, `probe_verifier()`/`probe_registrar()` |
-| FR-078 | 3.8.2 | `visualizationStore`: timezone with auto-detect, IANA timezone dropdown in Settings |
-| FR-079 | 3.8.2 | `visualizationStore`: date format selection (6 formats), ISO 8601 default, applied to all timestamp rendering |
-| FR-080 | 3.8.2 | `visualizationStore`: time format selection (12h/24h), 24h default, applied to all time-of-day rendering |
-| FR-081 | 3.2.2 | `Sidebar.tsx`: `useHasServiceDown()` hook queries integration health, renders exclamation badge on Integrations nav item |
-| FR-082 | 3.2.2 | Unified Failures list (FR-114) renders agent UUIDs as React Router `<Link>` to `/agents/{agent_id}` detail page |
-| FR-083 | 3.4.3 | Raw Data tab: compact copy icon button to the right of source selector group; Clipboard API with 2s checkmark feedback |
-| FR-084 | 3.2.2 | `KpiCard.tsx`: optional `linkTo` prop wraps card in React Router `<Link>`; Dashboard page maps each KPI to its target route (e.g., Failed Agents → `/agents?state=failed,invalid_quote,tenant_failed`) |
-| FR-085 | 3.2.2 | `Alerts.tsx`: three Recharts donut `PieChart` components below alert table — By Severity, By Type, By State; clickable segments navigate to `/alerts?{dimension}={value}` with filter pre-applied; color maps match Dashboard alert chart (FR-047) |
-| FR-086 | 3.2.2 | `Integrations.tsx`: Topology/List view toggle with localStorage persistence, node health icons reusing FR-081 query cache; SSH Connect action (`ssh://` URI) rendered only for Operator/Admin (SR-003) AND when active environment mode is Production (FR-074) |
-| FR-087 | 3.5.4, 3.8.1 | Background `tokio::spawn` observation task, `record_agent_observations()` reuse, dedup tracker, configurable interval; FR-115 alert evaluation hook and FR-011 threshold evaluation per cycle |
-| FR-088 | 3.1.3, 3.2.4 | Cockpit plugin manifest.json, sidebar registration, Cockpit context view |
-| FR-089 | 3.1.3, 3.4.6 | cockpit.http() REST proxy through cockpit-bridge |
-| FR-090 | 3.1.3, 3.4.6 | websocket-stream1 raw channel through cockpit-bridge |
-| FR-091 | 3.4.6 | cockpit-bridge TLS options (tls.authority, tls.certificate, tls.key), /etc/cockpit/keylime.conf |
-| FR-092 | 3.5.3, 5.1 | PAM authentication flow, system user/group → RBAC role mapping |
-| FR-093 | 3.2.4 | RPM packaging, /usr/share/cockpit/keylime/ installation path |
-| FR-094 | 3.2.4 | manifest.json conditions (path-exists) for conditional plugin visibility |
-| FR-095 | 3.4.3 | `GET /api/performance/registrar` — reachability, latency, agent count, registration throughput |
-| FR-096 | 3.3.9, 3.4.3, 3.5.5 | Ingested notification record, `GET /api/alerts/notifications`, ingestion pipeline with dedup |
-| FR-097 | 3.4.3, 3.5.5 | `POST /api/integrations/notifications/revocation` webhook receiver with async processing |
-| FR-098 | 3.3.4, 3.3.9, 3.5.5 | Severity mapping table, alert creation from ingested notifications through the FR-115 generation service (merge with polling alerts, highest severity wins) |
-| FR-099 | 3.3.2, 3.4.3 | `severity_level`/`last_event_id` agent model fields, agent detail overview panel |
-| FR-100 | 3.4.3, 3.4.4 | `notifications` WebSocket channel, `PUT /api/alerts/notifications/:id/read`, toast component |
-| FR-101 | 3.5.4, 3.5.5 | Reconciliation sweep fleet-diff extension for external deletion detection |
-| FR-102 | 3.1.4, 3.6.4, 3.8.2 | Direct segment in Settings environment toggle; persisted mode flag in localStorage; Backend URL field suppression |
-| FR-103 | 3.8.2 | `directMode`/`directVerifierUrl`/`directRegistrarUrl` localStorage keys; backend settings API and health surfaces bypassed |
-| FR-104 | 3.1.4, 3.5.6 | Direct `GET /v2.0/agents[/:id]` (Verifier), `GET /v2.0/agents[/:id]` (Registrar); client-side KPI computation (3.7.2); polling refresh |
-| FR-105 | 3.5.6, 3.6.1 | Direct `POST`/`DELETE /v2.0/agents/:id` and `PUT /v2.0/agents/:id/reactivate` (Verifier), `DELETE /v2.0/agents/:id` (Registrar); confirmation dialogs; no audit trail |
-| FR-106 | 3.1.4, 3.5.6 | Direct Mode badge component; route-level gating of backend-dependent views with unavailable-state pages |
-| FR-107 | 3.1.4, 5.1 | Browser/OS keystore client certificate handling; no proxy; inline import guidance on certificate errors |
-| FR-108 | 3.5.6, 3.8.2 | Frontend-issued 1s health probes, error surfaces with failing URL, retry affordance, stale-data marking |
-| FR-109 | 3.4.3, 3.5.6, 3.6.1 | Delete confirmation dialog checkbox (default unchecked); `remove_registration` flag on `POST /api/agents/:id/actions/delete` and `POST /api/agents/bulk`; backend chains `DELETE {registrarUrl}/v2/agents/:id` after the Verifier delete (frontend-issued in Direct Mode); Registrar 404 idempotent no-op; failure warning with retry, no Verifier rollback; separate audit entries per deletion |
-| FR-110 | 3.2.2 | `KpiCard.tsx`: filter toggle mode — Failed/Timed Out cards on Attestations view apply a client-side result filter (pointer cursor, hover highlight, selected state) without navigation; hourly bar chart, failure reason breakdown, and the unified Failures list (FR-114) scoped to the active result; `?result=failed|timed_out` query parameter for deep links; the unified Failures list composes the filter with server-side pagination (FR-111, FR-112); filter can be cleared by re-clicking the active card or via the "Show All" button (FR-113) |
-| FR-111 | 3.2.2, 3.4.2 | `Attestations.tsx` unified Failures list (FR-114, formerly the failure categorization list) rendered server-side paginated (FR-112): entries-per-page selector (5/10/25/50/100, default 5), First/Previous/Next/Last navigation, "Showing X-Y of Z failures \| Page N of M" footer, reset to page 1 on result filter change (FR-110), agent hyperlinks (FR-082) on every page, `?page=`/`?page_size=` query parameters for deep links |
-| FR-112 | 3.3.11, 3.4.2, 3.4.3 | `GET /api/attestations/failures` accepts `page`/`page_size`/`result` query parameters (`page` defaults to 1, `page_size` to 5, aligned with the FR-111 selector default); `FailureFilter` carries pagination state through `AttestationRepository::list_failures`; responses use the `PaginatedResponse<AttestationFailure>` wrapper; `page_size` capped at 100, values below 1 rejected with 400, pages beyond `total_pages` return empty items with correct totals; sole data source for the unified Failures list (FR-114) with the item schema unchanged (`agent_id`, `failure_type`, `detail`, `severity`, `timestamp` — no `latency_ms`) |
-| FR-113 | 3.2.2 | `Attestations.tsx`: "Show All" button rendered next to the Failed/Timed Out KPI cards only while a result filter is active (hidden/disabled otherwise); click clears the FR-110 filter — chart series, failure breakdown, and the unified Failures list (FR-114) return to unfiltered data, both cards lose the selected state, `?result=` is removed and unified-list pagination resets to page 1 with the page size preserved; no backend change (unfiltered FR-112 request) |
-| FR-114 | 3.2.2, 3.4.2, 3.4.3 | `Attestations.tsx`: single unified "Failures" list replacing the FR-025 failure categorization list and the unbounded FR-087 stored-records list, served solely by `GET /api/attestations/failures` (`PaginatedResponse<AttestationFailure>`, newest-first by timestamp with deterministic tie-break, superseding FR-024's ranked "top failing agents" list); the view MUST NOT fetch `GET /api/attestations` (deprecated for this view, retained for other consumers); composes FR-110 `result=failed\|timed_out` filtering, FR-111 pagination, FR-113 "Show All" reset, FR-084 deep links, and FR-082 hyperlinks on every page |
+| ~~FR-039~~ | — | ~~Removed — Admin authorization suffices; approval states remain only for optional change-management gating (FR-041)~~ | Removed |
+| FR-042 | 3.3.8, 3.3.11, 3.4.3 | `AuditRepository` trait, audit entry model, `GET /api/audit-log` | Implemented |
+| FR-047 | 3.3.4, 3.3.11, 3.6.2 | `AlertRepository` trait, alert lifecycle state machine; alerts created exclusively via FR-115 generation | Implemented |
+| FR-048 | 3.3.4, 3.6.2 | `escalation_count`/`sla_window` alert fields, Escalate transition; SLA defaults (critical 15m, warning 60m) and per-severity escalation chain semantics | Implemented |
+| FR-049 | 3.3.4, 3.6.2 | `auto_resolved` flag; Auto-resolve transition gated on the FR-115 clearing condition, suppressed for manually escalated alerts | Partial |
+| FR-050 | 3.3.5, 3.4.3 | Certificate model, `GET /api/certificates` | Implemented |
+| FR-051 | 3.3.5 | Certificate expiry derivation from regcount | Implemented |
+| FR-054 | 3.4.3 | `GET /api/attestations/pull-mode` | Implemented |
+| FR-055 | 3.4.3 | `GET /api/attestations/push-mode` | Implemented |
+| FR-057 | 3.4.3, 3.7.3 | `GET /api/integrations/status` with health probes | Implemented |
+| FR-059 | 3.4.3 | `GET /api/compliance/frameworks`, `/reports/:framework` | Implemented |
+| FR-061 | 3.3.8, 3.3.11, 3.7.4 | `AuditRepository::append` with hash chain | Partial |
+| FR-063 | 3.4.3 | `GET /metrics` — auth-free Prometheus scrape endpoint, `SIEM_PROMETHEUS_ENABLED`-gated background collector | Partial |
+| FR-064 | 3.4.3 | `GET /api/performance/verifiers` | Implemented |
+| FR-069 | 3.3.3, 3.4.3 | Agent state enumeration, `GET /api/attestations/state-machine` | Implemented |
+| FR-072 | 3.3.1, 3.4.3, 3.8.1 | `Arc<RwLock<Arc<KeylimeClient>>>`, `GET/PUT /api/settings/keylime` | Implemented |
+| FR-073 | 3.4.3, 3.8.1 | `GET/PUT /api/settings/certificates`, mTLS client reconstruction | Implemented |
+| FR-074 | 3.2.2 | Settings page mock/production segmented control | Implemented |
+| FR-075 | 3.8.1 | `SettingsStore`, TOML persistence with atomic writes; `[environment]` section for FR-116 restart-required settings | Implemented |
+| FR-076 | 3.2.2 | Layout hamburger button, sidebar CSS transition | Implemented |
+| FR-077 | 3.2.2, 3.7.3 | 1s polling via `refetchInterval`, `probe_verifier()`/`probe_registrar()` | Implemented |
+| FR-078 | 3.8.2 | `visualizationStore`: timezone with auto-detect, IANA timezone dropdown in Settings | Implemented |
+| FR-079 | 3.8.2 | `visualizationStore`: date format selection (6 formats), ISO 8601 default, applied to all timestamp rendering | Implemented |
+| FR-080 | 3.8.2 | `visualizationStore`: time format selection (12h/24h), 24h default, applied to all time-of-day rendering | Implemented |
+| FR-081 | 3.2.2 | `Sidebar.tsx`: `useHasServiceDown()` hook queries integration health, renders exclamation badge on Integrations nav item | Implemented |
+| FR-082 | 3.2.2 | Unified Failures list (FR-114) renders agent UUIDs as React Router `<Link>` to `/agents/{agent_id}` detail page | Implemented |
+| FR-083 | 3.4.3 | Raw Data tab: compact copy icon button to the right of source selector group; Clipboard API with 2s checkmark feedback | Implemented |
+| FR-084 | 3.2.2 | `KpiCard.tsx`: optional `linkTo` prop wraps card in React Router `<Link>`; Dashboard page maps each KPI to its target route (e.g., Failed Agents → `/agents?state=failed,invalid_quote,tenant_failed`) | Implemented |
+| FR-085 | 3.2.2 | `Alerts.tsx`: three Recharts donut `PieChart` components below alert table — By Severity, By Type, By State; clickable segments navigate to `/alerts?{dimension}={value}` with filter pre-applied; color maps match Dashboard alert chart (FR-047) | Implemented |
+| FR-086 | 3.2.2 | `Integrations.tsx`: Topology/List view toggle with localStorage persistence, node health icons reusing FR-081 query cache; SSH Connect action (`ssh://` URI) rendered only for Operator/Admin (SR-003) AND when active environment mode is Production (FR-074) | Implemented |
+| FR-087 | 3.5.4, 3.8.1 | Background `tokio::spawn` observation task, `record_agent_observations()` reuse, dedup tracker, configurable interval; FR-115 alert evaluation hook and FR-011 threshold evaluation per cycle | Implemented |
+| FR-088 | 3.1.3, 3.2.4 | Cockpit plugin manifest.json, sidebar registration, Cockpit context view | Implemented |
+| FR-089 | 3.1.3, 3.4.6 | cockpit.http() REST proxy through cockpit-bridge | Implemented |
+| FR-090 | 3.1.3, 3.4.6 | websocket-stream1 raw channel through cockpit-bridge | Implemented |
+| FR-091 | 3.4.6 | cockpit-bridge TLS options (tls.authority, tls.certificate, tls.key), /etc/cockpit/keylime.conf | Partial |
+| FR-092 | 3.5.3, 5.1 | PAM authentication flow, system user/group → RBAC role mapping | Implemented |
+| FR-093 | 3.2.4 | RPM packaging, /usr/share/cockpit/keylime/ installation path | Implemented |
+| FR-094 | 3.2.4 | manifest.json conditions (path-exists) for conditional plugin visibility | Implemented |
+| FR-095 | 3.4.3 | `GET /api/performance/registrar` — reachability, latency, agent count, registration throughput | Partial |
+| FR-096 | 3.3.9, 3.4.3, 3.5.5 | Ingested notification record, `GET /api/alerts/notifications`, ingestion pipeline with dedup | Implemented |
+| FR-097 | 3.4.3, 3.5.5 | `POST /api/integrations/notifications/revocation` webhook receiver with async processing | Implemented |
+| FR-098 | 3.3.4, 3.3.9, 3.5.5 | Severity mapping table, alert creation from ingested notifications through the FR-115 generation service (merge with polling alerts, highest severity wins) | Implemented |
+| FR-099 | 3.3.2, 3.4.3 | `severity_level`/`last_event_id` agent model fields, agent detail overview panel | Implemented |
+| FR-100 | 3.4.3, 3.4.4 | `notifications` WebSocket channel, `PUT /api/alerts/notifications/:id/read`, toast component | Implemented |
+| FR-101 | 3.5.4, 3.5.5 | Reconciliation sweep fleet-diff extension for external deletion detection | Implemented |
+| FR-102 | 3.1.4, 3.6.4, 3.8.2 | Direct segment in Settings environment toggle; persisted mode flag in localStorage; Backend URL field suppression | Implemented |
+| FR-103 | 3.8.2 | `directMode`/`directVerifierUrl`/`directRegistrarUrl` localStorage keys; backend settings API and health surfaces bypassed | Implemented |
+| FR-104 | 3.1.4, 3.5.6 | Direct `GET /v2.0/agents[/:id]` (Verifier), `GET /v2.0/agents[/:id]` (Registrar); client-side KPI computation (3.7.2); polling refresh | Implemented |
+| FR-105 | 3.5.6, 3.6.1 | Direct `POST`/`DELETE /v2.0/agents/:id` and `PUT /v2.0/agents/:id/reactivate` (Verifier), `DELETE /v2.0/agents/:id` (Registrar); confirmation dialogs; no audit trail | Implemented |
+| FR-106 | 3.1.4, 3.5.6 | Direct Mode badge component; route-level gating of backend-dependent views with unavailable-state pages | Implemented |
+| FR-107 | 3.1.4, 5.1 | Browser/OS keystore client certificate handling; no proxy; inline import guidance on certificate errors | Implemented |
+| FR-108 | 3.5.6, 3.8.2 | Frontend-issued 1s health probes, error surfaces with failing URL, retry affordance, stale-data marking | Implemented |
+| FR-109 | 3.4.3, 3.5.6, 3.6.1 | Delete confirmation dialog checkbox (default unchecked); `remove_registration` flag on `POST /api/agents/:id/actions/delete` and `POST /api/agents/bulk`; backend chains `DELETE {registrarUrl}/v2/agents/:id` after the Verifier delete (frontend-issued in Direct Mode); Registrar 404 idempotent no-op; failure warning with retry, no Verifier rollback; separate audit entries per deletion | Implemented |
+| FR-110 | 3.2.2 | `KpiCard.tsx`: filter toggle mode — Failed/Timed Out cards on Attestations view apply a client-side result filter (pointer cursor, hover highlight, selected state) without navigation; hourly bar chart, failure reason breakdown, and the unified Failures list (FR-114) scoped to the active result; `?result=failed|timed_out` query parameter for deep links; the unified Failures list composes the filter with server-side pagination (FR-111, FR-112); filter can be cleared by re-clicking the active card or via the "Show All" button (FR-113) | Implemented |
+| FR-111 | 3.2.2, 3.4.2 | `Attestations.tsx` unified Failures list (FR-114, formerly the failure categorization list) rendered server-side paginated (FR-112): entries-per-page selector (5/10/25/50/100, default 5), First/Previous/Next/Last navigation, "Showing X-Y of Z failures \| Page N of M" footer, reset to page 1 on result filter change (FR-110), agent hyperlinks (FR-082) on every page, `?page=`/`?page_size=` query parameters for deep links | Implemented |
+| FR-112 | 3.3.11, 3.4.2, 3.4.3 | `GET /api/attestations/failures` accepts `page`/`page_size`/`result` query parameters (`page` defaults to 1, `page_size` to 5, aligned with the FR-111 selector default); `FailureFilter` carries pagination state through `AttestationRepository::list_failures`; responses use the `PaginatedResponse<AttestationFailure>` wrapper; `page_size` capped at 100, values below 1 rejected with 400, pages beyond `total_pages` return empty items with correct totals; sole data source for the unified Failures list (FR-114) with the item schema unchanged (`agent_id`, `failure_type`, `detail`, `severity`, `timestamp` — no `latency_ms`) | Implemented |
+| FR-113 | 3.2.2 | `Attestations.tsx`: "Show All" button rendered next to the Failed/Timed Out KPI cards only while a result filter is active (hidden/disabled otherwise); click clears the FR-110 filter — chart series, failure breakdown, and the unified Failures list (FR-114) return to unfiltered data, both cards lose the selected state, `?result=` is removed and unified-list pagination resets to page 1 with the page size preserved; no backend change (unfiltered FR-112 request) | Implemented |
+| FR-114 | 3.2.2, 3.4.2, 3.4.3 | `Attestations.tsx`: single unified "Failures" list replacing the FR-025 failure categorization list and the unbounded FR-087 stored-records list, served solely by `GET /api/attestations/failures` (`PaginatedResponse<AttestationFailure>`, newest-first by timestamp with deterministic tie-break, superseding FR-024's ranked "top failing agents" list); the view MUST NOT fetch `GET /api/attestations` (deprecated for this view, retained for other consumers); composes FR-110 `result=failed\|timed_out` filtering, FR-111 pagination, FR-113 "Show All" reset, FR-084 deep links, and FR-082 hyperlinks on every page | Implemented |
 
-| FR-115 | 3.3.4, 3.3.11, 3.5.4, 3.5.5, 3.6.2 | Unified `services/alert_generation.rs` evaluation service; alert model `dedup_key`/`occurrence_count`/`last_seen_timestamp` fields and `agent_unresponsive`/`threshold_breach` types; `AlertRepository::find_active_by_dedup_key`/`record_occurrence`; polling (FR-087/FR-099), notification (FR-098), threshold (FR-011), and domain triggers merged source-independently with highest-severity-wins |
-| FR-116 | 3.3.1, 3.4.3, 3.8.1 | `GET/PUT /api/settings/environment` (Admin only); `EnvironmentSettingView` inventory with source and mutability classification; `Arc<RwLock<EnvironmentSettings>>` in `AppState`; TOML `[environment]` persistence per FR-075; secret values masked |
+| FR-115 | 3.3.4, 3.3.11, 3.5.4, 3.5.5, 3.6.2 | Unified `services/alert_generation.rs` evaluation service; alert model `dedup_key`/`occurrence_count`/`last_seen_timestamp` fields and `agent_unresponsive`/`threshold_breach` types; `AlertRepository::find_active_by_dedup_key`/`record_occurrence`; polling (FR-087/FR-099), notification (FR-098), threshold (FR-011), and domain triggers merged source-independently with highest-severity-wins | Partial |
+| FR-116 | 3.3.1, 3.4.3, 3.8.1 | `GET/PUT /api/settings/environment` (Admin only); `EnvironmentSettingView` inventory with source and mutability classification; `Arc<RwLock<EnvironmentSettings>>` in `AppState`; TOML `[environment]` persistence per FR-075; secret values masked | Not implemented |
 <!-- CHANGED: Added FR-115 row for unified alert generation and deduplication; also added previously missing FR-048/FR-049 traceability rows -->
 
 <!-- CHANGED: Added FR-109 row for chained delete with optional Registrar registration removal -->
@@ -1946,38 +1956,38 @@ Maximum 5 parallel concurrent log fetches to the Verifier API, enforced via Toki
 
 ### 6.2 Non-Functional Requirements
 
-| SRS Req | SDD Section | Design Element |
-|---------|-------------|----------------|
-| NFR-001 | 3.8.2, 5.2 | 30s refresh interval, TanStack Query stale time |
-| NFR-002 | 3.3.3 | Pull-mode (v2) and push-mode (v3) state enums |
-| NFR-004 | 3.2.3 | React 18, TypeScript 5.6, Vite 6.0 |
-| NFR-005 | 3.2.3 | Axum 0.8, Tokio, 10K WebSocket target |
-| NFR-016 | 3.3.11, 5.2 | In-memory repository fallback, `InMemoryCacheBackend` fallback |
-| NFR-017 | 3.7.3 | Circuit breaker: threshold 5, reset 60s |
-| NFR-019 | 3.3.11, 3.8.3 | `CacheBackend` trait, tiered TTLs |
-| NFR-021 | 3.4.4 | WebSocket `/ws/events` |
-| NFR-023 | 3.8.4 | Tokio semaphore, max 5 parallel fetches |
-| NFR-026 | 3.2.4, 5.1 | PatternFly 6 component library, CSS variable inheritance from Cockpit theme |
-| NFR-027 | 3.2.4, 5.1 | Cockpit iframe isolation, no cross-plugin shared state |
-| NFR-028 | 3.1.3, 3.4.6, 5.1 | cockpit-bridge mandatory proxy, no direct browser-to-backend connections |
-| NFR-029 | 3.5.5 | Ingestion pipeline latency budget: 5s processing, 1s WebSocket delivery |
-| NFR-030 | 3.1.4, 3.5.6 | Same-origin deployment topology; CORS-free operation; polling reads bounded by NFR-009 scale |
+| SRS Req | SDD Section | Design Element | Status |
+|---------|-------------|--------------|--------|
+| NFR-001 | 3.8.2, 5.2 | 30s refresh interval, TanStack Query stale time | Implemented |
+| NFR-002 | 3.3.3 | Pull-mode (v2) and push-mode (v3) state enums | Implemented |
+| NFR-004 | 3.2.3 | React 18, TypeScript 5.6, Vite 6.0 | Implemented |
+| NFR-005 | 3.2.3 | Axum 0.8, Tokio, 10K WebSocket target | Partial |
+| NFR-016 | 3.3.11, 5.2 | In-memory repository fallback, `InMemoryCacheBackend` fallback | Implemented |
+| NFR-017 | 3.7.3 | Circuit breaker: threshold 5, reset 60s | Implemented |
+| NFR-019 | 3.3.11, 3.8.3 | `CacheBackend` trait, tiered TTLs | Implemented |
+| NFR-021 | 3.4.4 | WebSocket `/ws/events` | Partial |
+| NFR-023 | 3.8.4 | Tokio semaphore, max 5 parallel fetches | Implemented |
+| NFR-026 | 3.2.4, 5.1 | PatternFly 6 component library, CSS variable inheritance from Cockpit theme | Implemented |
+| NFR-027 | 3.2.4, 5.1 | Cockpit iframe isolation, no cross-plugin shared state | Implemented |
+| NFR-028 | 3.1.3, 3.4.6, 5.1 | cockpit-bridge mandatory proxy, no direct browser-to-backend connections | Implemented |
+| NFR-029 | 3.5.5 | Ingestion pipeline latency budget: 5s processing, 1s WebSocket delivery | Implemented |
+| NFR-030 | 3.1.4, 3.5.6 | Same-origin deployment topology; CORS-free operation; polling reads bounded by NFR-009 scale | Implemented |
 
 ### 6.3 Security Requirements
 
-| SRS Req | SDD Section | Design Element |
-|---------|-------------|----------------|
-| SR-001 | 3.5.3 | OIDC authentication flow; config-gated anonymous Viewer access |
-| SR-002 | 3.5.3, 5.1 | MFA claim verified before Admin is granted; Viewer fallback via bootstrap role mapping |
-| SR-003 | 3.6.2, 5.1 | Three-tier RBAC: Viewer, Operator, Admin |
-| SR-004 | 3.1.2 | mTLS with rustls for Keylime APIs |
-| SR-005 | 3.8.1 | `MtlsConfig.key`: HSM/Vault URI |
-| SR-010 | 3.5.3 | JWT claims with 15-min TTL |
-| SR-011 | 3.5.3, 5.1 | Server-side SessionStore with revocation |
-| SR-013 | 3.3.11, 5.1 | Repository trait API excludes raw TPM/IMA/boot/PoP types |
-| SR-014 | 3.3.11, 5.1 | Repository trait API excludes PoP token types |
-| SR-015 | 3.3.11, 3.7.4 | `AuditRepository` append-only trait, SHA-256 hash chain |
-| SR-023 | 3.2.3 | `#![forbid(unsafe_code)]` on Rust crate |
-| SR-030 | 3.5.3, 5.1 | PAM authentication replaces OIDC/JWT in Cockpit mode; system group → RBAC role mapping |
-| SR-031 | 3.5.5, 5.1 | Signature verification gate on ingestion, quarantine store, audit integration |
-| SR-032 | 3.1.4, 5.1 | Browser-held mTLS client key (scoped SR-005 deviation); Keylime client-cert authorization as sole access-control boundary; production-only restriction |
+| SRS Req | SDD Section | Design Element | Status |
+|---------|-------------|--------------|--------|
+| SR-001 | 3.5.3 | OIDC authentication flow; config-gated anonymous Viewer access | Implemented |
+| SR-002 | 3.5.3, 5.1 | MFA claim verified before Admin is granted; Viewer fallback via bootstrap role mapping | Partial |
+| SR-003 | 3.6.2, 5.1 | Three-tier RBAC: Viewer, Operator, Admin | Implemented |
+| SR-004 | 3.1.2 | mTLS with rustls for Keylime APIs | Implemented |
+| SR-005 | 3.8.1 | `MtlsConfig.key`: HSM/Vault URI | Partial |
+| SR-010 | 3.5.3 | JWT claims with 15-min TTL | Implemented |
+| SR-011 | 3.5.3, 5.1 | Server-side SessionStore with revocation | Implemented |
+| SR-013 | 3.3.11, 5.1 | Repository trait API excludes raw TPM/IMA/boot/PoP types | Implemented |
+| SR-014 | 3.3.11, 5.1 | Repository trait API excludes PoP token types | Implemented |
+| SR-015 | 3.3.11, 3.7.4 | `AuditRepository` append-only trait, SHA-256 hash chain | Partial |
+| SR-023 | 3.2.3 | `#![forbid(unsafe_code)]` on Rust crate | Implemented |
+| SR-030 | 3.5.3, 5.1 | PAM authentication replaces OIDC/JWT in Cockpit mode; system group → RBAC role mapping | Implemented |
+| SR-031 | 3.5.5, 5.1 | Signature verification gate on ingestion, quarantine store, audit integration | Implemented |
+| SR-032 | 3.1.4, 5.1 | Browser-held mTLS client key (scoped SR-005 deviation); Keylime client-cert authorization as sole access-control boundary; production-only restriction | Implemented |
