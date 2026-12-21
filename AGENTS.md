@@ -13,7 +13,7 @@ This is a **specification-only repository** for the [Keylime Monitoring Dashboar
 | `SRS-Keylime-Monitoring-Tool.md` | ~5,150 lines | Software Requirements Specification — functional (FR), non-functional (NFR), and security (SR) requirements with Gherkin acceptance criteria |
 | `SDD-Keylime-Monitoring-Tool.md` | ~1,850 lines | Software Design Description (IEEE 1016-2009) — architecture, components, data models, API contracts, state machines, deployment topology |
 
-Requirement ID ranges: `FR-001`–`FR-108`, `NFR-001`–`NFR-030`, `SR-001`–`SR-032`. Numbering has historical gaps (e.g., FR-040 and FR-053 are unused) — never assume contiguous IDs; derive counts from the Requirements Inventory Table (SRS Section 2) instead of hardcoding them.
+Requirement ID ranges: `FR-001`–`FR-118`, `NFR-001`–`NFR-030`, `SR-001`–`SR-032`. Numbering has historical gaps (e.g., FR-040 and FR-053 are unused) — never assume contiguous IDs; derive counts from the Requirements Inventory Table (SRS Section 2) instead of hardcoding them.
 
 ### SRS Structure
 

@@ -322,7 +322,7 @@ keylime-webtool-frontend/src/
     +-- Attestations/          Attestation analytics (FR-024..FR-032); hourly volume chart vertically centered in its panel below the panel title (FR-024); Failed/Timed Out KPI cards as in-page result filters (FR-110) with "Show All" reset button (FR-113); single unified paginated Failures list with entries-per-page selector (FR-111, FR-114) served solely by GET /api/attestations/failures — the view MUST NOT fetch GET /api/attestations
     +-- Policies/              Policy management with linked agent counts (FR-033..FR-038)
     +-- Certificates/          Certificate lifecycle (FR-050..FR-053)
-    +-- Alerts/                Alert dashboard (FR-047..FR-049)
+    +-- Alerts/                Alert dashboard (FR-047..FR-049); paginated alert list with entries-per-page selector (FR-117) served page by page by GET /api/alerts (FR-118)
     +-- Performance/           System metrics (FR-064..FR-068)
     +-- AuditLog/              Audit trail with hash verification (FR-042)
     +-- Integrations/          Backend + core services status with 1s polling (FR-057, FR-077); Topology/List view toggle with SSH Connect gated by RBAC role and Production mode (FR-086)
@@ -331,6 +331,8 @@ keylime-webtool-frontend/src/
 ```
 
 <!-- CHANGED: FR-114 — Attestations/ renders a single unified Failures list (FR-114) served solely by GET /api/attestations/failures (FR-112), replacing the former failure categorization list and the unbounded stored-records list, which the view MUST NOT fetch -->
+
+<!-- CHANGED: FR-117/FR-118 — Alerts/ renders the alert list paginated with an entries-per-page selector (5/10/25/50/100, default 5), served page by page by GET /api/alerts; the view MUST NOT fetch an unbounded alert list -->
 
 **Trace:** Implementation -- `keylime-webtool-frontend/src/`
 
@@ -821,6 +823,10 @@ pub trait AttestationRepository: Send + Sync {
 
 `FailureFilter` carries the requested `page`/`page_size` and the attestation result filter (FR-110), so `list_failures` performs server-side pagination (FR-112): implementations MUST cap `page_size` (default maximum: 100) and MUST return an empty page — not an error — for pages beyond `total_pages`. The handler exposes no unbounded full-list mode; the response always uses the `PaginatedResponse` wrapper (3.4.2). `list_failures` is the sole backing query for the unified Failures list (FR-114): implementations MUST order entries by `timestamp` descending (newest first) with a deterministic secondary ordering (`agent_id` ascending, then `failure_type` ascending) so page boundaries are deterministic across pages, and MUST count individual matching failure events in `total_items`/`total_pages`, not distinct agents. There is no per-agent ranked aggregation in this trait — the FR-024 "top failing agents" ranking is superseded by FR-114.
 
+<!-- CHANGED: FR-118 — AlertFilter carries the requested page/page_size so AlertRepository::list performs server-side pagination for the Alert Center alert list; the trait signature is unchanged (list already returns PaginatedResponse<Alert>) -->
+
+`AlertFilter` carries the requested `page`/`page_size` and the alert filters (severity, type, state — FR-047, FR-085), so `AlertRepository::list` performs server-side pagination (FR-118): implementations MUST cap `page_size` (default maximum: 100) and MUST return an empty page — not an error — for pages beyond `total_pages`. The handler exposes no unbounded full-list mode; the response always uses the `PaginatedResponse` wrapper (3.4.2). `list` is the sole backing query for the Alert Center alert list (FR-117): implementations MUST order entries by `created_timestamp` descending (newest first) with a deterministic secondary ordering (`id` ascending) so page boundaries are deterministic across pages, and MUST count individual matching alerts in `total_items`/`total_pages`.
+
 ```rust
 #[async_trait]
 pub trait PolicyRepository: Send + Sync {
@@ -958,6 +964,10 @@ All list endpoints use a standard pagination wrapper inside `data`:
 
 `latency_ms` exists only on stored attestation records (`GET /api/attestations`, 3.3.6) and MUST NOT be added to this item schema: the unified list does not render it. `GET /api/attestations` does not use this paginated wrapper and MUST NOT be fetched by the Attestations view (FR-114); it remains available for other, non-Attestations-view consumers.
 
+<!-- CHANGED: FR-117/FR-118 — the Alert Center alert list consumes PaginatedResponse<Alert> from GET /api/alerts; the Alert item schema is unchanged -->
+
+**Alert Center List Contract (FR-117):** `GET /api/alerts` returns `PaginatedResponse<Alert>` (`items`, `page`, `page_size`, `total_items`, `total_pages`) and is the sole data source for the Alert Center view's alert list. The `Alert` item schema (3.3.4) is unchanged — no fields were added for FR-117/FR-118. Entries are ordered newest-first by `created_timestamp` with a deterministic tie-break; `page` defaults to 1 and `page_size` to 5 (aligned with the FR-117 selector default), with a configurable cap (default maximum: 100) per FR-118.
+
 **Trace:** Implementation -- `keylime-webtool-backend/src/api/response.rs`, `keylime-webtool-frontend/src/types/index.ts`
 
 #### 3.4.3 REST API Route Hierarchy
@@ -1015,7 +1025,7 @@ All list endpoints use a standard pagination wrapper inside `data`:
 |   +-- GET /:id                 Certificate detail (FR-052)
 |   +-- POST /:id/renew          Renew certificate (FR-053)
 +-- /alerts
-|   +-- GET /                    List alerts, filtered (FR-047)
+|   +-- GET /                    List alerts, paginated + filtered (FR-047, FR-117, FR-118)
 |   +-- GET /summary             Alert KPI counts (FR-047)
 |   +-- PUT /thresholds          Configure thresholds (FR-011)
 |   +-- GET /notifications       In-app notifications (FR-009)
@@ -1755,6 +1765,7 @@ Maximum 5 parallel concurrent log fetches to the Verifier API, enforced via Toki
 | Clickable KPI cards with drill-down navigation | Each `KpiCard` accepts an optional `linkTo` prop (route string); when set, the card renders as a React Router `<Link>`, shows pointer cursor and hover highlight, and navigates to the target view (with optional query params for pre-applied filters) | FR-084 |
 | Attestation Analytics KPI cards as in-page result filter toggles | The Failed and Timed Out cards on the Attestations view reuse the `KpiCard` interactive affordances (pointer cursor, hover highlight, selected state) but toggle a client-side result filter instead of navigating; the filter scopes the page's charts and lists to failed or timed-out attestations (TIMEOUT 103) and is mirrored in the `?result=` query parameter for deep-linking; Successful, Average Latency, and Success Rate cards remain static, so the toggle mode is opt-in per card | FR-110 |
 | Server-side pagination of the failure categorization list | The Attestations view previously loaded every recorded failure before rendering; bounding each response to a single page keeps initial load time constant as failure volume grows, reuses the standard `PaginatedResponse` wrapper and the FR-013 list pagination interaction pattern, and composes with the FR-110 result filter | FR-111, FR-112 |
+| Server-side pagination of the Alert Center alert list | The Alert Center previously loaded every recorded alert before rendering; bounding each response to a single page keeps initial load time constant as alert volume grows, and reuses the FR-111/FR-112 list pagination interaction pattern (entries-per-page selector 5/10/25/50/100 defaulting to 5, First/Previous/Next/Last navigation, "Showing X-Y of Z" footer, URL deep links) so the two views behave identically; the standard `PaginatedResponse` wrapper and the existing `AlertRepository::list` trait method are reused with no new service or endpoint, and pagination composes with the FR-085 severity/type/state filters and the FR-085 pie chart deep links (which reset to page 1) | FR-117, FR-118 |
 | Explicit "Show All" reset for the Attestations result filter | Re-clicking the active Failed/Timed Out card (FR-110) already clears the filter, but that toggle-off gesture is not discoverable; a "Show All" button shown only while a filter is active gives users an explicit, labelled way to restore all attestation categories in the graphs, with no backend change (clearing re-issues the unfiltered FR-112 request) | FR-113 |
 | Single unified Failures list replacing the duplicate failure lists | The view rendered two near-duplicate per-agent failure lists, one of them unbounded (`GET /api/attestations`), so page load time scaled linearly with the total recorded failure count; consolidating both into the one paginated list already served by `GET /api/attestations/failures` (FR-112) bounds every load by `page_size`, reuses the existing `AttestationRepository::list_failures` trait method (3.3.11) with no new service, endpoint, or item fields (`latency_ms` was never rendered), and deprecates `GET /api/attestations` for this view only. Entries are ordered newest-first by timestamp (deterministic tie-break) rather than ranked by per-agent failure count, superseding FR-024's "top failing agents" list, because a ranked aggregation is incompatible with the per-event fields, totals, and pagination of the list | FR-114 |
 | Domain-specific repository traits (not generic CRUD) | Each domain has unique query patterns (alert lifecycle transitions, audit hash-chain append, policy version diffing); generic `Repository<T>` would force awkward extensions or lose type safety; domain traits document the exact persistence contract | FR-047, FR-024, FR-034, FR-061 |
@@ -1879,7 +1890,7 @@ Status records implementation, not verification: a requirement is *verified* onl
 <!-- CHANGED: FR-039 removed from traceability — two-person rule dropped; Admin authorization suffices -->
 | ~~FR-039~~ | — | ~~Removed — Admin authorization suffices; approval states remain only for optional change-management gating (FR-041)~~ | Removed |
 | FR-042 | 3.3.8, 3.3.11, 3.4.3 | `AuditRepository` trait, audit entry model, `GET /api/audit-log` | Implemented |
-| FR-047 | 3.3.4, 3.3.11, 3.6.2 | `AlertRepository` trait, alert lifecycle state machine; alerts created exclusively via FR-115 generation | Implemented |
+| FR-047 | 3.3.4, 3.3.11, 3.6.2 | `AlertRepository` trait, alert lifecycle state machine; alerts created exclusively via FR-115 generation; alert list rendered paginated (FR-117) and served page by page by the paginated alert list API (FR-118) | Implemented |
 | FR-048 | 3.3.4, 3.6.2 | `escalation_count`/`sla_window` alert fields, Escalate transition; SLA defaults (critical 15m, warning 60m) and per-severity escalation chain semantics | Implemented |
 | FR-049 | 3.3.4, 3.6.2 | `auto_resolved` flag; Auto-resolve transition gated on the FR-115 clearing condition, suppressed for manually escalated alerts | Partial |
 | FR-050 | 3.3.5, 3.4.3 | Certificate model, `GET /api/certificates` | Implemented |
@@ -1905,7 +1916,7 @@ Status records implementation, not verification: a requirement is *verified* onl
 | FR-082 | 3.2.2 | Unified Failures list (FR-114) renders agent UUIDs as React Router `<Link>` to `/agents/{agent_id}` detail page | Implemented |
 | FR-083 | 3.4.3 | Raw Data tab: compact copy icon button to the right of source selector group; Clipboard API with 2s checkmark feedback | Implemented |
 | FR-084 | 3.2.2 | `KpiCard.tsx`: optional `linkTo` prop wraps card in React Router `<Link>`; Dashboard page maps each KPI to its target route (e.g., Failed Agents → `/agents?state=failed,invalid_quote,tenant_failed`) | Implemented |
-| FR-085 | 3.2.2 | `Alerts.tsx`: three Recharts donut `PieChart` components below alert table — By Severity, By Type, By State; clickable segments navigate to `/alerts?{dimension}={value}` with filter pre-applied; color maps match Dashboard alert chart (FR-047) | Implemented |
+| FR-085 | 3.2.2 | `Alerts.tsx`: three Recharts donut `PieChart` components below alert table — By Severity, By Type, By State; clickable segments navigate to `/alerts?{dimension}={value}` with filter pre-applied, resetting the alert list to page 1 with the selected page size preserved (FR-117); color maps match Dashboard alert chart (FR-047) | Implemented |
 | FR-086 | 3.2.2 | `Integrations.tsx`: Topology/List view toggle with localStorage persistence, node health icons reusing FR-081 query cache; SSH Connect action (`ssh://` URI) rendered only for Operator/Admin (SR-003) AND when active environment mode is Production (FR-074) | Implemented |
 | FR-087 | 3.5.4, 3.8.1 | Background `tokio::spawn` observation task, `record_agent_observations()` reuse, dedup tracker, configurable interval; FR-115 alert evaluation hook and FR-011 threshold evaluation per cycle | Implemented |
 | FR-088 | 3.1.3, 3.2.4 | Cockpit plugin manifest.json, sidebar registration, Cockpit context view | Implemented |
@@ -1938,7 +1949,11 @@ Status records implementation, not verification: a requirement is *verified* onl
 
 | FR-115 | 3.3.4, 3.3.11, 3.5.4, 3.5.5, 3.6.2 | Unified `services/alert_generation.rs` evaluation service; alert model `dedup_key`/`occurrence_count`/`last_seen_timestamp` fields and `agent_unresponsive`/`threshold_breach` types; `AlertRepository::find_active_by_dedup_key`/`record_occurrence`; polling (FR-087/FR-099), notification (FR-098), threshold (FR-011), and domain triggers merged source-independently with highest-severity-wins | Partial |
 | FR-116 | 3.3.1, 3.4.3, 3.8.1 | `GET/PUT /api/settings/environment` (Admin only); `EnvironmentSettingView` inventory with source and mutability classification; `Arc<RwLock<EnvironmentSettings>>` in `AppState`; TOML `[environment]` persistence per FR-075; secret values masked | Not implemented |
+| FR-117 | 3.2.2, 3.4.2 | `Alerts.tsx` alert list rendered server-side paginated (FR-118): entries-per-page selector (5/10/25/50/100, default 5), First/Previous/Next/Last navigation, "Showing X-Y of Z alerts \| Page N of M" footer, reset to page 1 on filter change (FR-085) with the page size preserved, alert lifecycle actions (FR-047) available on every page, `?page=`/`?page_size=` query parameters for deep links alongside `?severity=`/`?type=`/`?state=` | Not implemented |
+| FR-118 | 3.3.11, 3.4.2, 3.4.3 | `GET /api/alerts` accepts `page`/`page_size` query parameters (`page` defaults to 1, `page_size` to 5, aligned with the FR-117 selector default) composing with the severity/type/state filters; `AlertFilter` carries pagination state through `AlertRepository::list`; responses use the `PaginatedResponse<Alert>` wrapper; `page_size` capped at 100, values below 1 rejected with 400, pages beyond `total_pages` return empty items with correct totals; ordered newest-first by `created_timestamp` with deterministic tie-break; sole data source for the Alert Center list (FR-117) with the `Alert` item schema unchanged | Not implemented |
 <!-- CHANGED: Added FR-115 row for unified alert generation and deduplication; also added previously missing FR-048/FR-049 traceability rows -->
+
+<!-- CHANGED: Added FR-117 and FR-118 rows — the alert list on the Alert Center view is paginated with an entries-per-page selector and served page by page by the alert list API, mirroring the FR-111/FR-112 pagination scheme; FR-047 and FR-085 rows amended to reference the paginated list -->
 
 <!-- CHANGED: Added FR-109 row for chained delete with optional Registrar registration removal -->
 

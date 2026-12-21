@@ -17,7 +17,7 @@ This is a **specification-only repository** for the [Keylime Monitoring Dashboar
 
 1. Core Objective
 2. Requirements Inventory Table (FR/NFR/SR summary with traceability)
-3. Detailed Functional Requirements (FR-001 through FR-108)
+3. Detailed Functional Requirements (FR-001 through FR-118)
 4. Non-Functional Requirements Detail (NFR-001 through NFR-030)
 5. Security Requirements Detail (SR-001 through SR-032)
 6. Implementation Phasing

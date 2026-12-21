@@ -151,6 +151,10 @@ The System transforms Keylime from a CLI-driven security tool into a visual oper
 | FR-114 | Unified paginated Failures list on the Attestation Analytics view replacing the failure categorization and stored-records lists | MUST | Attestation Analytics - Failure Analysis |
 | FR-115 | Unified alert generation and deduplication across polling, notifications, thresholds, and domain conditions | MUST | Revocation - Alert Workflow |
 | FR-116 | Admin-configurable backend environment settings surface | MUST | Settings - Configuration Persistence |
+| FR-117 | Paginated Alert Center list with entries-per-page selector | MUST | Revocation - Alert Workflow |
+| FR-118 | Server-side pagination on the alert list API (page and page size parameters) | MUST | Revocation - Alert Workflow |
+
+<!-- CHANGED: Added FR-117 and FR-118 for paginating the alert list on the Alert Center view — the frontend renders the list in pages with an entries-per-page selector and the backend alert list endpoint accepts page and page size parameters, mirroring the Attestation Analytics pagination scheme (FR-111, FR-112), so Alert Center page load time no longer scales with the total alert count -->
 
 <!-- CHANGED: Added FR-116 for an Admin-only backend environment settings surface — environment-variable-backed configuration was invisible to the frontend and required env edits plus a restart to change -->
 
@@ -1571,9 +1575,11 @@ Feature: Revocation Channel Monitoring
 
 ### FR-047: Alert Lifecycle Workflow
 
-**Description:** The System MUST implement an alert lifecycle: New → Acknowledged → Under Investigation → Resolved or Dismissed. Operators MUST be able to acknowledge alerts, assign them to team members, add investigation notes, reactivate agents after fix, update policies for false positives, and escalate to security teams. Alerts MUST be created exclusively by the generation rules in FR-115 (polling observations per FR-087, ingested notifications per FR-098, threshold breaches per FR-011, and the domain-specific conditions in FR-046, FR-051, FR-054, FR-055, and SR-025); no other code path MAY create an alert record, and every alert MUST record its originating source.
+<!-- CHANGED: Amended FR-047 — the alert list on the Alert Center page is now displayed paginated with an entries-per-page selector per FR-117 and served page by page by the paginated alert list API per FR-118 -->
 
-**Trace:** Revocation - Alert Workflow
+**Description:** The System MUST implement an alert lifecycle: New → Acknowledged → Under Investigation → Resolved or Dismissed. Operators MUST be able to acknowledge alerts, assign them to team members, add investigation notes, reactivate agents after fix, update policies for false positives, and escalate to security teams. Alerts MUST be created exclusively by the generation rules in FR-115 (polling observations per FR-087, ingested notifications per FR-098, threshold breaches per FR-011, and the domain-specific conditions in FR-046, FR-051, FR-054, FR-055, and SR-025); no other code path MAY create an alert record, and every alert MUST record its originating source. The alert list on the Alert Center page MUST be displayed paginated per FR-117 and MUST be served page by page by the paginated alert list API per FR-118.
+
+**Trace:** Revocation - Alert Workflow; FR-117 (Paginated Alert Center List); FR-118 (Paginated Alert List API)
 
 ```gherkin
 Feature: Alert Lifecycle Workflow
@@ -2770,9 +2776,11 @@ Feature: Fleet Overview KPI Card Drill-Down Navigation
 
 ### FR-085: Alert Center Distribution Pie Charts
 
-**Description:** The Alert Center page MUST display three donut pie charts below the alert table, showing the distribution of alerts by severity, by type, and by state. Each chart MUST use color-coded segments matching the alert taxonomy. Clicking a chart segment MUST navigate the user to the Alert Center with the corresponding filter pre-applied (e.g., clicking the "critical" segment applies `?severity=critical`). The charts MUST update reactively when the alert data changes.
+<!-- CHANGED: Amended FR-085 — the pre-applied filter from a pie chart segment deep link now resets the alert list to page 1 with the selected page size preserved, per FR-117 -->
 
-**Trace:** Revocation - Alert Workflow; FR-047
+**Description:** The Alert Center page MUST display three donut pie charts below the alert table, showing the distribution of alerts by severity, by type, and by state. Each chart MUST use color-coded segments matching the alert taxonomy. Clicking a chart segment MUST navigate the user to the Alert Center with the corresponding filter pre-applied (e.g., clicking the "critical" segment applies `?severity=critical`); the pre-applied filter MUST reset the alert list to page 1 while preserving the selected entries-per-page size (FR-117). The charts MUST update reactively when the alert data changes.
+
+**Trace:** Revocation - Alert Workflow; FR-047 (Alert Lifecycle Workflow); FR-117 (Paginated Alert Center List)
 
 ```gherkin
 Feature: Alert Center Distribution Pie Charts
@@ -2794,6 +2802,7 @@ Feature: Alert Center Distribution Pie Charts
     When the user clicks the "warning" segment in the "By Severity" chart
     Then the URL MUST update to include "severity=warning"
     And the alert table MUST filter to show only warning alerts
+    And the alert list MUST reset to page 1 with the selected entries-per-page size preserved (FR-117)
 
   Scenario: Empty state when no alerts exist
     Given there are no alerts in the system
@@ -4118,6 +4127,132 @@ Feature: Admin-Configurable Backend Environment Settings
     When the user submits OBSERVATION_INTERVAL_SECS 0 together with METRICS_INTERVAL_SECS 45
     Then the System MUST reject the request with 400
     And neither value MUST be applied or persisted
+```
+
+### FR-117: Paginated Alert Center List
+
+<!-- CHANGED: Added FR-117 so the alert list on the Alert Center view is rendered paginated with an entries-per-page selector, mirroring the Attestation Analytics pagination pattern (FR-111); loading the full unbounded alert list made Alert Center page load time scale with the total alert count -->
+
+**Description:** The alert list on the Alert Center view (FR-047) MUST be displayed paginated. The System MUST fetch only the entries of the current page from the paginated alert list API (FR-118) and MUST NOT load the complete alert set to render a page. The list MUST provide an "entries per page" selector offering the page sizes 5, 10, 25, 50, and 100, defaulting to 5. The list MUST provide page navigation controls (First, Previous, Next, Last) and a footer displaying the current page range, total alert count, and total page count. Changing the page or the page size MUST fetch the corresponding page from the backend. Changing or clearing an alert filter (severity, type, or state, per FR-047 and FR-085) MUST reset the list to page 1 while preserving the selected entries-per-page size, and filtered requests MUST be scoped server-side so that pagination composes with the filter. Alert lifecycle actions (FR-047: acknowledge, investigate, resolve, dismiss; FR-048: escalate) MUST remain available on every page. The selected page size SHOULD persist across visits to the view. The current page and page size SHOULD be reflected in the URL query string alongside the filter parameters (e.g., `/alerts?severity=critical&page=2&page_size=50`) so that deep links and page reloads preserve the pagination state.
+
+**Trace:** Revocation - Alert Workflow; FR-047 (Alert Lifecycle Workflow); FR-048 (Alert Auto-Escalation); FR-085 (Alert Center Distribution Pie Charts); FR-013 (Agent List Pagination); FR-111 (Paginated Failure Categorization List); FR-118 (Paginated Alert List API)
+
+```gherkin
+Feature: Paginated Alert Center List
+
+  Scenario: First page is loaded on view entry
+    Given 200 alerts are recorded
+    When the user navigates to the Alert Center view
+    Then the alert list MUST display alerts 1-5
+    And the footer MUST show "Showing 1-5 of 200 alerts | Page 1 of 40"
+    And only the entries of the requested page MUST be fetched from the backend
+
+  Scenario: Navigate to the next page
+    Given the alert list displays page 1 with a page size of 25
+    When the user clicks "Next Page"
+    Then alerts 26-50 MUST be displayed
+    And the footer MUST show "Showing 26-50 of 200 alerts | Page 2 of 8"
+
+  Scenario: Navigate beyond the last page
+    Given the alert list displays the last page
+    When the user views the "Next Page" control
+    Then the "Next Page" control MUST be disabled
+
+  Scenario: Change the entries per page
+    Given the alert list displays page 1 with a page size of 25
+    When the user selects "50" in the "entries per page" selector
+    Then the list MUST display alerts 1-50
+    And the footer MUST show "Showing 1-50 of 200 alerts | Page 1 of 4"
+
+  Scenario: Select the compact 5-entry page size
+    Given the alert list displays page 1 with a page size of 25
+    And 200 alerts are recorded
+    When the user selects "5" in the "entries per page" selector
+    Then the list MUST display alerts 1-5
+    And the footer MUST show "Showing 1-5 of 200 alerts | Page 1 of 40"
+
+  Scenario: Entries per page selector defaults and options
+    Given the user has never changed the entries per page selection
+    When the user opens the Alert Center view
+    Then the "entries per page" selector MUST default to 5
+    And the selector MUST offer the options 5, 10, 25, 50, and 100
+
+  Scenario: Changing a filter resets pagination
+    Given the severity filter is inactive
+    And the alert list displays page 3
+    When the user applies the severity filter "critical" (e.g., by clicking the critical segment of the FR-085 By Severity chart)
+    Then the list MUST display the first page of alerts matching the critical severity
+    And the pagination metadata MUST reflect the filtered total
+
+  Scenario: Lifecycle actions are available on every page
+    Given the alert list displays page 2
+    And a critical alert in "New" state is listed on that page
+    When the operator clicks "Acknowledge" on the alert
+    Then the alert state MUST change to "Acknowledged" per FR-047
+    And the list MUST keep displaying the same page of alerts
+
+  Scenario: Empty alert list state
+    Given no alerts are recorded
+    When the user navigates to the Alert Center view
+    Then the alert list MUST display an empty state
+    And the pagination controls MUST be hidden or disabled
+
+  Scenario: Pagination state is preserved in the URL
+    Given the alert list displays page 2 with a page size of 50 and the severity filter "critical" active
+    When the user reloads the page or opens the URL in a new tab
+    Then page 2 with a page size of 50 and the critical severity filter SHOULD be active on load
+```
+
+### FR-118: Paginated Alert List API
+
+<!-- CHANGED: Added FR-118 so the backend alert list endpoint returns alerts page by page with page number and page size parameters, bounding response payloads when the alert count is high -->
+
+**Description:** The backend alert list endpoint `GET /api/alerts` MUST support server-side pagination via the query parameters `page` (1-based, default: 1) and `page_size` (default: 5), and MUST return the standard paginated response wrapper containing `items`, `page`, `page_size`, `total_items`, and `total_pages`. This endpoint MUST be the sole data source for the alert list on the Alert Center view. The endpoint MUST accept the alert filters (severity, type, and state, per FR-047 and FR-085) so that pagination composes with them. The endpoint MUST always return a paginated response; no unbounded full-list response mode MUST be offered. The backend MUST validate the pagination parameters: `page` or `page_size` values below 1 MUST be rejected with a 400 Bad Request error. The `page_size` MUST be capped at a configurable maximum (default: 100); requested page sizes above the cap MUST be served with the cap. A `page` beyond the last page MUST return an empty `items` array with the correct `total_items` and `total_pages` values rather than an error.
+
+**Trace:** Revocation - Alert Workflow; FR-047 (Alert Lifecycle Workflow); FR-085 (Alert Center Distribution Pie Charts); FR-112 (Paginated Failure List API); FR-117 (Paginated Alert Center List)
+
+```gherkin
+Feature: Paginated Alert List API
+
+  Scenario: Return the requested page
+    Given 200 alerts are recorded
+    When the client requests GET /api/alerts?page=2&page_size=25
+    Then the response MUST contain alerts 26-50 in the items array
+    And the pagination metadata MUST show page 2, page_size 25, total_items 200, and total_pages 8
+
+  Scenario: Default pagination parameters
+    Given 200 alerts are recorded
+    When the client requests GET /api/alerts without pagination parameters
+    Then the response MUST contain the first 5 alerts
+    And the pagination metadata MUST show page 1 and page_size 5
+
+  Scenario: Reject invalid pagination parameters
+    When the client requests GET /api/alerts with page=0 or page_size=0
+    Then the backend MUST respond with 400 Bad Request
+    And the error MUST identify the invalid parameter
+
+  Scenario: Cap an excessive page size
+    Given the maximum page size is 100
+    When the client requests GET /api/alerts?page_size=5000
+    Then the response MUST be served with a page size of 100
+    And the pagination metadata MUST show page_size 100
+
+  Scenario: Page beyond the last page
+    Given 200 alerts are recorded with a page size of 25
+    When the client requests GET /api/alerts?page=9
+    Then the response MUST contain an empty items array
+    And the pagination metadata MUST still show total_items 200 and total_pages 8
+
+  Scenario: Pagination composes with the alert filters
+    Given 200 alerts are recorded of which 33 are critical
+    When the client requests GET /api/alerts?severity=critical&page_size=25
+    Then the items array MUST contain only critical alerts
+    And the pagination metadata MUST show total_items 33 and total_pages 2
+
+  Scenario: Response size is bounded regardless of alert volume
+    Given 100,000 alerts are recorded
+    When the client requests GET /api/alerts
+    Then the response MUST contain at most 5 items
 ```
 
 ---
@@ -5622,6 +5757,10 @@ As defined in the source presentation, the implementation follows three phases:
 <!-- CHANGED: Added phase mapping for FR-114 (unified Failures list) -->
 
 **Unified Failures List:** FR-114 extends the Phase 2 "attestation analytics" scope (FR-024, FR-025, FR-110 through FR-113): the two parallel failure lists on the Attestations view — the FR-025 failure categorization list and the unbounded FR-087 stored-records list — are consolidated into a single paginated "Failures" list served solely by `GET /api/attestations/failures` (FR-112), superseding FR-024's "top failing agents" ranked list with newest-first chronological ordering. It introduces no new screens, endpoints, item fields, or backend services — `GET /api/attestations` is deprecated as an Attestations-view data source but remains available for other consumers — and is motivated by Attestations page load time scaling linearly with the total failure count via the unbounded second list.
+
+<!-- CHANGED: Added phase mapping for FR-117 and FR-118 (paginated Alert Center list) -->
+
+**Paginated Alert Center List:** FR-117 and FR-118 extend the Phase 2 "alert notifications" scope: the alert list on the Alert Center view moves from an unbounded list to a paginated list with an entries-per-page selector, and the alert list endpoint gains server-side `page`/`page_size` parameters, mirroring the Attestation Analytics pagination scheme (FR-111, FR-112). They introduce no new screens — pagination controls on the existing Alert Center view and pagination parameters on the existing `GET /api/alerts` endpoint — and are motivated by Alert Center page load time growing with the total alert count.
 
 **Trace:** Implementation Roadmap
 
