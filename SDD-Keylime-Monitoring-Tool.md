@@ -1052,6 +1052,8 @@ All list endpoints use a standard pagination wrapper inside `data`:
     +-- PUT /keylime             Update Verifier/Registrar URLs (FR-072)
     +-- GET /certificates        Get mTLS certificate config (FR-073)
     +-- PUT /certificates        Update mTLS certificate config (FR-073)
+    +-- GET /environment         Environment settings inventory (FR-116, Admin only)
+    +-- PUT /environment         Update editable environment settings (FR-116, Admin only)
 
 ```
 
@@ -1677,6 +1679,8 @@ AppConfig
 
 **Configuration Persistence (FR-075):** At startup, configuration is loaded with priority: persisted TOML file > environment variables > compiled defaults. The TOML file path is resolved as: `KEYLIME_WEBTOOL_CONFIG` env var > `~/.config/keylime-webtool/settings.toml` > no persistence. File writes are atomic (temp file + rename) and run on `spawn_blocking` to avoid blocking the async runtime. Write failures log a warning but never fail the API request.
 
+**Environment Settings Surface (FR-116):** The backend exposes an Admin-only inventory of every environment-variable-backed setting via `GET /api/settings/environment`. Each entry (`EnvironmentSettingView`) carries the variable name, description, effective value (set/unset indicator only for secret-class settings), the configuration source resolved at startup per the FR-075 precedence (`persisted` \| `environment` \| `default`), and the mutability class (`hot_apply` \| `restart_required` \| `read_only`). Editable settings are held in `AppState` as `Arc<RwLock<EnvironmentSettings>>` so `hot_apply` values (failure-list page-size cap) take effect on subsequent requests while `restart_required` values (observation and metrics intervals) persist to the TOML `[environment]` section and apply at the next startup. `PUT /api/settings/environment` validates the whole request (no partial application: intervals in 1..=3600, page-size cap in 1..=1000), swaps the resolved values, persists via the FR-075 mechanism, and appends a `config_change` audit entry (FR-042). Secrets (`JWT_SECRET`, `OIDC_CLIENT_SECRET`, `SIEM_SPLUNK_TOKEN`) and the bootstrap `KEYLIME_WEBTOOL_CONFIG` are always `read_only` and their values are never returned or logged. Views consuming Verifier/Registrar URLs MUST read them from the live `KeylimeClient` (3.3.1), never from the process environment at request time.
+
 **Trace:** Implementation -- `keylime-webtool-backend/src/config.rs`, `keylime-webtool-backend/src/settings_store.rs`
 
 #### 3.8.2 Frontend Configuration
@@ -1881,7 +1885,7 @@ Maximum 5 parallel concurrent log fetches to the Verifier API, enforced via Toki
 | FR-072 | 3.3.1, 3.4.3, 3.8.1 | `Arc<RwLock<Arc<KeylimeClient>>>`, `GET/PUT /api/settings/keylime` |
 | FR-073 | 3.4.3, 3.8.1 | `GET/PUT /api/settings/certificates`, mTLS client reconstruction |
 | FR-074 | 3.2.2 | Settings page mock/production segmented control |
-| FR-075 | 3.8.1 | `SettingsStore`, TOML persistence with atomic writes |
+| FR-075 | 3.8.1 | `SettingsStore`, TOML persistence with atomic writes; `[environment]` section for FR-116 restart-required settings |
 | FR-076 | 3.2.2 | Layout hamburger button, sidebar CSS transition |
 | FR-077 | 3.2.2, 3.7.3 | 1s polling via `refetchInterval`, `probe_verifier()`/`probe_registrar()` |
 | FR-078 | 3.8.2 | `visualizationStore`: timezone with auto-detect, IANA timezone dropdown in Settings |
@@ -1923,6 +1927,7 @@ Maximum 5 parallel concurrent log fetches to the Verifier API, enforced via Toki
 | FR-114 | 3.2.2, 3.4.2, 3.4.3 | `Attestations.tsx`: single unified "Failures" list replacing the FR-025 failure categorization list and the unbounded FR-087 stored-records list, served solely by `GET /api/attestations/failures` (`PaginatedResponse<AttestationFailure>`, newest-first by timestamp with deterministic tie-break, superseding FR-024's ranked "top failing agents" list); the view MUST NOT fetch `GET /api/attestations` (deprecated for this view, retained for other consumers); composes FR-110 `result=failed\|timed_out` filtering, FR-111 pagination, FR-113 "Show All" reset, FR-084 deep links, and FR-082 hyperlinks on every page |
 
 | FR-115 | 3.3.4, 3.3.11, 3.5.4, 3.5.5, 3.6.2 | Unified `services/alert_generation.rs` evaluation service; alert model `dedup_key`/`occurrence_count`/`last_seen_timestamp` fields and `agent_unresponsive`/`threshold_breach` types; `AlertRepository::find_active_by_dedup_key`/`record_occurrence`; polling (FR-087/FR-099), notification (FR-098), threshold (FR-011), and domain triggers merged source-independently with highest-severity-wins |
+| FR-116 | 3.3.1, 3.4.3, 3.8.1 | `GET/PUT /api/settings/environment` (Admin only); `EnvironmentSettingView` inventory with source and mutability classification; `Arc<RwLock<EnvironmentSettings>>` in `AppState`; TOML `[environment]` persistence per FR-075; secret values masked |
 <!-- CHANGED: Added FR-115 row for unified alert generation and deduplication; also added previously missing FR-048/FR-049 traceability rows -->
 
 <!-- CHANGED: Added FR-109 row for chained delete with optional Registrar registration removal -->
