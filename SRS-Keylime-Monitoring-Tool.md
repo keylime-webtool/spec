@@ -83,7 +83,7 @@ The System transforms Keylime from a CLI-driven security tool into a visual oper
 | FR-046 | Revocation notification channel monitoring | MUST | Revocation - Notification Channels |
 | FR-047 | Alert management dashboard with lifecycle workflow | MUST | Revocation - Alert Workflow |
 | FR-048 | Alert auto-escalation after SLA timeout | SHOULD | Revocation - Alert Workflow |
-| FR-049 | Alert auto-resolve on successful re-attestation | SHOULD | Revocation - Alert Workflow |
+| FR-049 | Alert auto-resolve on successful re-attestation | MUST | Revocation - Alert Workflow |
 | FR-050 | Unified certificate view (EK, AK, mTLS) | MUST | Certificate Management - Overview |
 | FR-051 | Certificate expiry dashboard with tiered warnings | MUST | Certificate Management - Expiry Dashboard |
 | FR-052 | Certificate detail inspection (EK, AK, mTLS) and chain visualization | MUST | Certificate Management - Operations |
@@ -149,6 +149,9 @@ The System transforms Keylime from a CLI-driven security tool into a visual oper
 | FR-112 | Server-side pagination on the failure list API (page and page size parameters) | MUST | Attestation Analytics - Failure Analysis |
 | FR-113 | "Show All" reset control clearing the Attestation Analytics result filter | MUST | Attestation Analytics - Overview Dashboard |
 | FR-114 | Unified paginated Failures list on the Attestation Analytics view replacing the failure categorization and stored-records lists | MUST | Attestation Analytics - Failure Analysis |
+| FR-115 | Unified alert generation and deduplication across polling, notifications, thresholds, and domain conditions | MUST | Revocation - Alert Workflow |
+
+<!-- CHANGED: Added FR-115 for unified alert generation and deduplication across polling observations (FR-087), ingested notifications (FR-098), thresholds (FR-011), and domain conditions — previously no normative path existed from a polling-detected failure to an FR-047 alert, so failing/timing-out agents could exist with zero alerts -->
 
 <!-- CHANGED: Added FR-114 for a single unified "Failures" list on the Attestation Analytics view, replacing the two parallel lists (the FR-025 failure categorization list and the unbounded FR-087 stored-records list) — duplicate lists whose unbounded half made Attestations page load time scale linearly with the total failure count; the unified list is served solely by the paginated failure list API (FR-112) -->
 
@@ -507,7 +510,7 @@ Feature: Dark/Light Mode
 
 ### FR-009: In-App Notification System
 
-**Description:** The System MUST provide an in-app notification bell displaying an unread notification badge count. Notifications MUST include attestation failures, certificate expiry warnings, policy updates, agent registration events, and revocation events. Severity thresholds for generating notifications MUST be configurable.
+**Description:** The System MUST provide an in-app notification bell displaying an unread notification badge count. Notifications MUST include attestation failures, certificate expiry warnings, policy updates, agent registration events, and revocation events. Severity thresholds for generating notifications MUST be configurable. The notification severity threshold MUST gate only bell/toast/external delivery of a notification; it MUST NOT suppress creation of the corresponding alert, which is governed exclusively by the generation rules in FR-115.
 
 **Trace:** Dashboard - Navigation Structure
 
@@ -559,7 +562,7 @@ Feature: External Alert Integration
 
 ### FR-011: Configurable Alert Thresholds
 
-**Description:** The System MUST allow administrators to configure alert thresholds per deployment. Configurable thresholds MUST include: attestation success rate floor (default: 99%), average latency ceiling (default: 2x quote_interval), certificate expiry warning window (default: 30 days), consecutive failure count (default: 3), and revocation event count.
+**Description:** The System MUST allow administrators to configure alert thresholds per deployment. Configurable thresholds MUST include: attestation success rate floor (default: 99%), average latency ceiling (default: 2x quote_interval), certificate expiry warning window (default: 30 days), consecutive failure count (default: 3), consecutive timeout count (default: 3), and revocation event count within a rolling 24-hour window (default: 5). Thresholds MUST be evaluated by the backend — never by the frontend — on every FR-087 background observation cycle and whenever an FR-115 generation event occurs; when no custom value is configured, the defaults in this requirement MUST apply. The success-rate floor MUST be evaluated over the current fleet snapshot using the FR-001 computation (total agents minus agents in failed states 7/9/10 or push-mode FAIL 101, minus agents in push-mode TIMEOUT 103, divided by total agents), MUST NOT be evaluated when the fleet is empty, and is breached only when the computed rate is strictly below the floor. The latency ceiling MUST be evaluated over the average latency of the agents' latest attestation results in the same snapshot. Consecutive failure and timeout counts MUST be tracked per agent over consecutive FR-087 observations (a pass observation resets both counters; a timeout observation increments only the timeout counter, a failure observation only the failure counter). Threshold alerts are edge-triggered per FR-115: entering a breach creates or updates exactly one fleet- or agent-scoped alert, continued breach increments its occurrence count without creating duplicates, and the alert auto-resolves per FR-049 when the evaluated value returns within bounds.
 
 **Trace:** Dashboard - Key Performance Indicators
 
@@ -582,6 +585,20 @@ Feature: Configurable Alert Thresholds
     When the user attempts to change the attestation success rate threshold
     Then the System MUST deny the action with an insufficient permissions error
     And the threshold MUST remain unchanged
+
+  Scenario: Success-rate breach creates one edge-triggered fleet alert
+    Given the fleet contains 20 agents and the success-rate floor is 99% (default)
+    And 1 agent is in FAILED state, giving a computed rate of 95%
+    When the backend evaluates thresholds on the next FR-087 observation cycle
+    Then exactly one fleet-scoped success-rate alert MUST be created per FR-115
+    And subsequent cycles while the rate remains below 99% MUST NOT create additional success-rate alerts
+    And when the rate returns to 100% the alert MUST auto-resolve per FR-049
+
+  Scenario: Consecutive timeouts upgrade the agent alert
+    Given agent "agent-017" has recorded 2 consecutive TIMEOUT (103) observations
+    When the next FR-087 observation records a third consecutive timeout
+    Then the agent's agent-unresponsive alert MUST be updated per FR-115 (occurrence count incremented, consecutive-timeout threshold breach audit-logged)
+    And no duplicate alert for the same agent and condition MUST be created
 ```
 
 ### FR-012: Agent Fleet List View
@@ -1551,7 +1568,7 @@ Feature: Revocation Channel Monitoring
 
 ### FR-047: Alert Lifecycle Workflow
 
-**Description:** The System MUST implement an alert lifecycle: New → Acknowledged → Under Investigation → Resolved or Dismissed. Operators MUST be able to acknowledge alerts, assign them to team members, add investigation notes, reactivate agents after fix, update policies for false positives, and escalate to security teams.
+**Description:** The System MUST implement an alert lifecycle: New → Acknowledged → Under Investigation → Resolved or Dismissed. Operators MUST be able to acknowledge alerts, assign them to team members, add investigation notes, reactivate agents after fix, update policies for false positives, and escalate to security teams. Alerts MUST be created exclusively by the generation rules in FR-115 (polling observations per FR-087, ingested notifications per FR-098, threshold breaches per FR-011, and the domain-specific conditions in FR-046, FR-051, FR-054, FR-055, and SR-025); no other code path MAY create an alert record, and every alert MUST record its originating source.
 
 **Trace:** Revocation - Alert Workflow
 
@@ -1573,8 +1590,15 @@ Feature: Alert Lifecycle Workflow
   Scenario: Auto-resolve on re-attestation
     Given agent "agent-042" has an active alert for attestation failure
     When agent "agent-042" passes a subsequent attestation cycle
-    Then the System SHOULD automatically resolve the alert
+    Then the System MUST automatically resolve the alert per FR-049
     And the resolution reason MUST indicate "auto-resolved on successful re-attestation"
+
+  Scenario: Alert created from polling observation without any notification
+    Given no notification channel has delivered an event for agent "agent-042"
+    And agent "agent-042" transitions from GET_QUOTE to FAILED in an FR-087 observation
+    When the backend evaluates alert generation for that observation
+    Then an alert MUST be created in the "New" state per FR-115 with source "polling"
+    And the alert MUST list "agent-042" in affected_agents
 
   Scenario: Alert Center KPI cards use consistent summary data
     Given the alert summary endpoint returns critical=2, warnings=2, info=2
@@ -1585,7 +1609,7 @@ Feature: Alert Lifecycle Workflow
 
 ### FR-048: Alert Auto-Escalation
 
-**Description:** The System SHOULD automatically escalate alerts that remain unacknowledged after a configurable SLA timeout. Escalation MUST follow a defined escalation chain.
+**Description:** The System SHOULD automatically escalate alerts that remain unacknowledged after a configurable SLA timeout. Escalation MUST follow a defined escalation chain. The escalation chain MUST be an administrator-configured ordered list of recipients per severity; when no chain is configured for an alert's severity, the escalation attempt MUST still be recorded in the audit log and a CRITICAL meta-alert MUST be raised. Default SLA timeouts MUST be: CRITICAL 15 minutes, WARNING 60 minutes, INFO no automatic escalation unless configured.
 
 **Trace:** Revocation - Alert Workflow
 
@@ -1609,7 +1633,7 @@ Feature: Alert Auto-Escalation
 
 ### FR-049: Alert Auto-Resolve
 
-**Description:** The System SHOULD automatically resolve alerts when the underlying condition clears, specifically when an agent passes a subsequent attestation cycle. The System MUST implement notification deduplication and severity auto-adjustment.
+**Description:** The System MUST automatically resolve an alert when its FR-115 clearing condition is met — for attestation-failure and agent-unresponsive alerts, when the agent records a pass observation (FR-087) or a successful attestation after an ingested notification; for threshold alerts, when the evaluated value returns within bounds; for service alerts, when the monitored service recovers — unless the alert has been manually escalated. Auto-resolve MUST apply only to alerts in New, Acknowledged, or Under Investigation state and MUST set the resolution reason and the auto-resolved flag. The System MUST implement notification deduplication and severity auto-adjustment exactly as specified in FR-115 (single active alert per dedup key, occurrence counting, highest severity wins).
 
 **Trace:** Revocation - Alert Workflow
 
@@ -1619,7 +1643,7 @@ Feature: Alert Auto-Resolve
   Scenario: Auto-resolve on successful attestation
     Given agent "agent-067" has an active warning alert for boot violation
     When agent "agent-067" completes a successful attestation
-    Then the System SHOULD change the alert state to "Resolved"
+    Then the System MUST change the alert state to "Resolved"
     And the resolution MUST be marked as "auto-resolved"
 
   Scenario: Auto-resolve suppressed for manually escalated alert
@@ -2856,7 +2880,7 @@ Feature: Integrations Topology View
 
 ### FR-087: Background Attestation Observation Recording
 
-**Description:** The System MUST continuously record attestation observations (pass/fail per agent) at the polling interval (default 30 seconds, aligned with NFR-007) via a background task, independent of frontend API requests. The background task MUST iterate over all known agents at each interval, query the Keylime Verifier for current attestation state, and store the result through the `AttestationRepository` (FR-024). Duplicate observations within the dedup interval (same agent, same result, within 30 seconds of last recorded observation) MUST be suppressed. Every 5 minutes (aligned with NFR-020), the background task MUST perform a full fleet reconciliation sweep to detect state drift. The observation interval MUST be configurable via `AppConfig`. If the Keylime Verifier API is unreachable, the background task MUST log a warning and retry on the next interval without crashing. The background task MUST shut down gracefully when the application receives a termination signal.
+**Description:** The System MUST continuously record attestation observations (pass/fail per agent) at the polling interval (default 30 seconds, aligned with NFR-007) via a background task, independent of frontend API requests. The background task MUST iterate over all known agents at each interval, query the Keylime Verifier for current attestation state, and store the result through the `AttestationRepository` (FR-024). Duplicate observations within the dedup interval (same agent, same result, within 30 seconds of last recorded observation) MUST be suppressed. Every 5 minutes (aligned with NFR-020), the background task MUST perform a full fleet reconciliation sweep to detect state drift. The observation interval MUST be configurable via `AppConfig`. If the Keylime Verifier API is unreachable, the background task MUST log a warning and retry on the next interval without crashing. The background task MUST shut down gracefully when the application receives a termination signal. On every cycle, after the store/dedup decision for each agent, the background task MUST evaluate the FR-115 alert generation rules for that agent's observation — including attestation state transitions and changes to the Verifier-reported `severity_level` and `last_event_id` fields (FR-099) — and MUST evaluate the FR-011 thresholds over the freshly observed fleet snapshot. Alert evaluation MUST occur whether or not any notification was ingested and MUST NOT depend on frontend requests; a missed or disabled notification channel MUST therefore never suppress an alert that the polling path would have generated.
 
 **Trace:** Attestation Analytics - Overview Dashboard; FR-024, NFR-006, NFR-007, NFR-020
 
@@ -2879,6 +2903,13 @@ Feature: Background Attestation Observation Recording
     And the dedup tracker MUST retain the existing timestamp
     But if agent "agent-042" transitions to FAILED state before the next cycle
     Then a new observation with result "fail" MUST be stored immediately
+
+  Scenario: Polling-only failure creates an alert without notifications
+    Given notification ingestion is disabled or no notification has been received
+    And agent "agent-042" transitions to FAILED between observation cycles
+    When the background observation task records the failed observation
+    Then an attestation-failure alert for "agent-042" MUST be created per FR-115 with source "polling"
+    And repeated failed observations while the alert is active MUST increment its occurrence count instead of creating duplicates
 
   Scenario: Graceful degradation when Keylime API is unreachable
     Given the background observation task is running
@@ -3238,7 +3269,7 @@ Feature: Verifier Webhook Notification Receiver
 
 ### FR-098: Keylime Severity and Event Mapping into Dashboard Alerts
 
-**Description:** The System MUST align Dashboard alerts (FR-047) with ingested Keylime notifications (FR-096) by mapping Keylime-native notification fields into the Dashboard alert model. The mapping MUST include: Keylime `severity_label` to Dashboard alert severity; notification `type` to alert type (`revocation` to attestation failure alert, `comm_error` to agent-unresponsive alert); `event_id` and `context` to the alert description and failure categorization (FR-025); and `agent_id` to `affected_agents`. The default severity mapping MUST be: `info` and `notice` to info; `warning` and `error` to warning; `critical`, `alert`, and `emergency` to critical. Because Keylime Verifier deployments can define custom `severity_labels` and `severity_policy`, the mapping MUST be administrator-configurable. Alerts generated from notifications MUST enter the FR-047 lifecycle in the New state and MUST be eligible for auto-resolve per FR-049 when the agent subsequently passes attestation.
+**Description:** The System MUST align Dashboard alerts (FR-047) with ingested Keylime notifications (FR-096) by mapping Keylime-native notification fields into the Dashboard alert model. The mapping MUST include: Keylime `severity_label` to Dashboard alert severity; notification `type` to alert type (`revocation` to attestation failure alert, `comm_error` to agent-unresponsive alert); `event_id` and `context` to the alert description and failure categorization (FR-025); and `agent_id` to `affected_agents`. The default severity mapping MUST be: `info` and `notice` to info; `warning` and `error` to warning; `critical`, `alert`, and `emergency` to critical. Because Keylime Verifier deployments can define custom `severity_labels` and `severity_policy`, the mapping MUST be administrator-configurable. Alerts generated from notifications MUST enter the FR-047 lifecycle in the New state and MUST be eligible for auto-resolve per FR-049 when the agent subsequently passes attestation. Notification-derived alerts MUST be generated through the unified FR-115 rules: when an active polling- or threshold-derived alert already exists for the same agent and condition, the notification MUST merge into that alert (no duplicate) with severity raised to the higher of the two mappings, and the merge MUST be recorded in the audit log.
 
 **Trace:** Revocation - Alert Workflow; FR-025 (Failure Categorization); FR-047 (Alert Lifecycle); FR-049 (Alert Auto-Resolve); FR-096 (Ingestion)
 
@@ -3302,7 +3333,7 @@ Feature: Agent Detail Last Failure Event Context
 
 ### FR-100: Real-Time Notification Delivery via WebSocket and Toast
 
-**Description:** The System MUST deliver ingested notifications (FR-096) to connected frontends in real time by providing a `notifications` channel on the WebSocket endpoint (NFR-021). When a new notification passes the configurable severity threshold (FR-009), the backend MUST push it on the `notifications` channel so the notification bell badge updates without polling. Notifications mapped to critical alerts (FR-098) MUST additionally trigger an ephemeral toast notification in the frontend. Toasts MUST auto-dismiss after 8 seconds, be manually dismissible, and navigate to the corresponding alert detail (FR-047) when clicked. The System MUST provide a mark-as-read API used by the notification panel to update the unread badge count (FR-009).
+**Description:** The System MUST deliver ingested notifications (FR-096) to connected frontends in real time by providing a `notifications` channel on the WebSocket endpoint (NFR-021). When a new notification passes the configurable severity threshold (FR-009), the backend MUST push it on the `notifications` channel so the notification bell badge updates without polling. The severity threshold MUST gate only this delivery (and the toast below); it MUST NOT gate FR-115 alert creation, which MUST occur for every ingested notification mapped to an alert regardless of the delivery threshold. Notifications mapped to critical alerts (FR-098) MUST additionally trigger an ephemeral toast notification in the frontend. Toasts MUST auto-dismiss after 8 seconds, be manually dismissible, and navigate to the corresponding alert detail (FR-047) when clicked. The System MUST provide a mark-as-read API used by the notification panel to update the unread badge count (FR-009).
 
 **Trace:** Dashboard - Navigation Structure; FR-009 (In-App Notification System); FR-047 (Alert Lifecycle); FR-098 (Severity Mapping); NFR-021 (WebSocket Real-Time Updates); NFR-029 (Notification Latency)
 
@@ -3964,6 +3995,67 @@ Feature: Unified Failures List
     Then the unified Failures list MUST display an empty state with message "No failures for the selected period"
     And the pagination controls MUST be hidden or disabled
     And the pagination metadata MUST show zero total items
+```
+
+<!-- CHANGED: Added FR-115 for unified alert generation and deduplication — a single normative rule set covering polling observations (FR-087 including FR-099 fallback fields), ingested notifications (FR-098), FR-011 threshold breaches, and domain conditions (FR-046, FR-051, FR-054, FR-055, SR-025), with source-independent deduplication so the same failure signalled by both polling and a notification produces exactly one alert -->
+
+### FR-115: Unified Alert Generation and Deduplication
+
+**Description:** The System MUST generate every FR-047 alert exclusively through a single backend alert-generation evaluation that consumes four trigger sources: (a) FR-087 polling observations, including transitions of the Verifier-reported `severity_level` and `last_event_id` fields (FR-099); (b) ingested Keylime notifications mapped per FR-098; (c) FR-011 threshold evaluations; and (d) domain-specific conditions defined in FR-046 (service down), FR-051 (certificate expiry tiers), FR-054 and FR-055 (pull-/push-mode health), and SR-025 (TPM identity changes). The evaluation MUST apply the following normative rules, where “clears” is the condition that makes the alert eligible for auto-resolve per FR-049:
+
+| Condition | Alert type | Severity | Dedup scope | Clears when |
+|---|---|---|---|---|
+| Agent attestation failure: entry into a failed state (pull-mode 7/9/10, push-mode FAIL 101), an FR-099 failure-field transition, or a `revocation` notification | `policy_violation` when the FR-025 category is Policy Violation, otherwise `attestation_failure` | Polling path per FR-025, mapped Critical/High (including the FR-025 "Unknown" default of High)→critical, Medium→warning, Low→info; notification path per FR-098; merged alerts take the higher severity | One active alert per agent and FR-025 failure category | The agent records a pass observation or successful attestation |
+| Agent timeout/unresponsive: entry into push-mode TIMEOUT (103), a `comm_error` notification, or FR-055 silent-agent detection | `agent_unresponsive` | `warning` (critical when merged with a higher-severity trigger) | One active alert per agent | The agent records a pass observation or attestation submissions resume |
+| Fleet success-rate floor, latency ceiling, or 24-hour revocation-count breach (FR-011) | `threshold_breach` | `warning` | One active alert per threshold rule (`fleet:threshold:{rule}`); `affected_agents` lists contributing agents and MAY be empty for latency/revocation rules | The evaluated value returns within bounds |
+| Domain conditions (FR-046, FR-051, FR-054, FR-055, SR-025) | Per the defining FR | Per the defining FR | One active alert per monitored entity and condition (agent, service, or certificate) | Per the defining FR (recovery, renewal/pre-renewal, uninterrupted successful attestations, or manual resolution where the FR requires it) |
+
+Deduplication MUST be source-independent: at most one non-terminal alert MAY exist per dedup key, and a trigger that matches an existing active alert MUST NOT create a duplicate — it MUST increment `occurrence_count`, update the last-seen timestamp, raise severity to the higher of the existing and incoming severities, and MUST NOT reset the alert's lifecycle state, assignee, or investigation notes. A trigger matching only a terminal (Resolved/Dismissed) alert MUST create a new alert. Notification and polling triggers for the same agent failure MUST merge into one alert even when the notification carries no categorizable `event_id` (the active same-agent attestation-failure alert absorbs the trigger). Alert generation MUST NOT be gated by the FR-009 notification severity threshold, by frontend connectivity, or by notification-channel availability; the polling triggers in (a) are the mandatory backstop for notifications missed while a channel was down. Every creation, merge, severity upgrade, and auto-resolve MUST be recorded in the audit log (FR-042) with the trigger source (`polling`, `keylime-notification`, `threshold`, or the defining FR identifier for domain conditions) and the dedup key.
+
+**Trace:** Revocation - Alert Workflow; FR-011; FR-025; FR-047; FR-049; FR-087; FR-098; FR-099
+
+```gherkin
+Feature: Unified Alert Generation and Deduplication
+
+  Scenario: Polling-only failure creates an alert
+    Given no notification has been ingested for agent "agent-042"
+    When an FR-087 observation records agent "agent-042" entering FAILED with an FR-025 category of Quote Invalid
+    Then a CRITICAL attestation-failure alert MUST be created in the "New" state
+    And the alert source MUST be "polling"
+    And the occurrence count MUST be 1
+
+  Scenario: Missed notification recovered via FR-099 fallback fields
+    Given agent "agent-017" attested successfully at the previous observation
+    And the Verifier now reports a non-null severity_level and a new last_event_id for "agent-017"
+    And no revocation notification was received for this failure
+    When the FR-087 observation cycle evaluates alert generation
+    Then an alert for "agent-017" MUST be created per this requirement with source "polling"
+
+  Scenario: Notification merges into the polling alert instead of duplicating it
+    Given an active WARNING attestation-failure alert exists for agent "agent-042" from polling
+    When a revocation notification for "agent-042" with severity_label "critical" is ingested
+    Then the notification MUST merge into the existing alert
+    And exactly one active alert MUST exist for that agent and condition
+    And the merged alert severity MUST be CRITICAL
+    And the occurrence count MUST increment and the merge MUST appear in the audit log
+
+  Scenario: Repeated triggers increment occurrence without resetting operator state
+    Given an operator has acknowledged an attestation-failure alert for agent "agent-042"
+    When further failed observations for "agent-042" are recorded
+    Then no new alert MUST be created
+    And the occurrence count MUST increment, the last-seen timestamp MUST advance
+    And the alert state MUST remain "Acknowledged" with its assignee and notes unchanged
+
+  Scenario: Refailure after resolution creates a new alert
+    Given an attestation-failure alert for agent "agent-042" was auto-resolved after a successful attestation
+    When agent "agent-042" fails attestation again
+    Then a new alert MUST be created distinct from the resolved alert
+    And the resolved alert MUST remain unchanged
+
+  Scenario: Timeout alert auto-resolves on recovery
+    Given an agent-unresponsive WARNING alert is active for push-mode agent "agent-017" in TIMEOUT (103)
+    When agent "agent-017" records a successful attestation submission and pass observation
+    Then the alert MUST auto-resolve per FR-049 with the auto-resolved flag set
 ```
 
 ---
@@ -5447,7 +5539,7 @@ As defined in the source presentation, the implementation follows three phases:
 
 <!-- CHANGED: Added phase mapping for notification ingestion requirements FR-096 through FR-101, NFR-029, and SR-031 -->
 
-**Notification Ingestion Requirements:** FR-096 through FR-101, NFR-029, and SR-031 extend the Phase 2 "alert notifications" scope: signature-verified ingestion (SR-031, FR-096, FR-097), alert alignment with Keylime notifications (FR-098), surfacing and real-time delivery (FR-099, FR-100), and reconciliation-based external-deletion detection (FR-101, building on the NFR-020 sweep).
+**Notification Ingestion Requirements:** FR-096 through FR-101, NFR-029, and SR-031 extend the Phase 2 "alert notifications" scope: signature-verified ingestion (SR-031, FR-096, FR-097), alert alignment with Keylime notifications (FR-098), surfacing and real-time delivery (FR-099, FR-100), and reconciliation-based external-deletion detection (FR-101, building on the NFR-020 sweep). FR-115 extends the same scope with the unified generation rules that make polling observations, thresholds, and domain conditions produce alerts under the same deduplication semantics as notifications.
 
 <!-- CHANGED: Added phase mapping for Direct Mode requirements FR-102 through FR-108, NFR-030, and SR-032 -->
 

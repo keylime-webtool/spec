@@ -246,7 +246,8 @@ keylime-webtool-backend/src/
 |   +-- rbac.rs                Role and permission model (SR-003)
 |   +-- session.rs             Server-side session revocation (SR-011)
 +-- services/
-|   +-- notification_ingest.rs Keylime notification ingestion: ZeroMQ subscriber, webhook receiver processing, signature verification, dedup, alert generation (FR-096..FR-098, SR-031)
+|   +-- notification_ingest.rs Keylime notification ingestion: ZeroMQ subscriber, webhook receiver processing, signature verification, dedup, handing mapped events to the alert generation service (FR-096..FR-098, SR-031)
+|   +-- alert_generation.rs  Unified alert generation: trigger evaluation from notifications, polling observations, thresholds, and domain conditions, with source-independent deduplication (FR-115)
 +-- audit/
 |   +-- logger.rs              Hash-chained audit entries (FR-061, SR-015)
 +-- repository/                                                          # <!-- CHANGED -->
@@ -555,8 +556,11 @@ The backend deserializer accepts both shapes transparently, enabling a single me
 | `auto_resolved` | boolean | Auto-resolved flag | FR-049 |
 | `escalation_count` | integer | Escalation counter | FR-048 |
 | `sla_window` | string? | SLA timeout window | FR-048 |
-| `source` | string | Alert source system | FR-047 |
+| `source` | string | Originating trigger: `keylime-notification`, `polling`, `threshold`, or the defining FR identifier for domain conditions | FR-115 |
 | `external_ticket_id` | string? | External ticket reference | FR-062 |
+| `dedup_key` | string | Source-independent deduplication key (see Alert Generation below) | FR-115 |
+| `occurrence_count` | integer | Number of triggers merged into this alert, including the creating trigger (starts at 1) | FR-115 |
+| `last_seen_timestamp` | datetime? | Timestamp of the most recent trigger merged into this alert | FR-115 |
 
 **Alert Types:**
 
@@ -569,6 +573,10 @@ The backend deserializer accepts both shapes transparently, enabling a single me
 | Service Down | `service_down` | Backend service unreachable |
 | Rate Limit | `rate_limit` | Rate limiting threshold exceeded |
 | Clock Skew | `clock_skew` | Time drift between agent and verifier |
+| Agent Unresponsive | `agent_unresponsive` | Agent unreachable, timed out, or silent (comm_error / TIMEOUT 103) (FR-098, FR-115) |
+| Threshold Breach | `threshold_breach` | Fleet-scoped FR-011 threshold breach (success rate, latency, 24h revocation count) (FR-011, FR-115) |
+
+**Alert Generation (FR-115):** All alert creation flows through one generation service (`services/alert_generation.rs`) invoked by the notification pipeline (3.5.5), the background observation task (3.5.4), threshold evaluation, and domain monitors. Each invocation carries a normalized trigger (alert type, severity, dedup key, affected agents, source). Dedup keys are scope-qualified: `agent:{agent_id}:{alert_type}` for agent conditions (additionally suffixed with the FR-025 failure category when known), `fleet:threshold:{rule}` for FR-011 fleet thresholds, and `{entity}:{condition}` for domain conditions (FR-046 services, FR-051 certificates). The service looks up an active alert by dedup key; on a hit it increments `occurrence_count`, advances `last_seen_timestamp`, and raises severity to the higher of the two (ordering `critical` > `warning` > `info`) without touching lifecycle state, assignee, or notes. When a notification trigger carries no categorizable FR-025 category, the lookup MUST fall back to the active same-agent `attestation_failure`/`policy_violation` alert so notification and polling signals for one failure merge. Threshold evaluation runs inside the observation cycle over the FR-001 fleet snapshot and per-agent consecutive counters (FR-011), making threshold alerts edge-triggered via the same dedup mechanism. Severity from the polling path is mapped from the FR-025 category severity (Critical/High/Unknown→`critical`, Medium→`warning`, Low→`info`); the notification path uses the FR-098 `severity_label` mapping (3.3.9).
 
 **Trace:** Implementation -- `keylime-webtool-backend/src/models/alert.rs`
 
@@ -786,6 +794,8 @@ The backend employs a hexagonal (ports-and-adapters) architecture for data persi
 #[async_trait]
 pub trait AlertRepository: Send + Sync {
     async fn create(&self, alert: NewAlert) -> Result<Alert>;
+    async fn find_active_by_dedup_key(&self, dedup_key: &str) -> Result<Option<Alert>>;
+    async fn record_occurrence(&self, id: Uuid, seen_at: DateTime<Utc>, severity: AlertSeverity) -> Result<()>;
     async fn get(&self, id: Uuid) -> Result<Option<Alert>>;
     async fn list(&self, filter: AlertFilter) -> Result<PaginatedResponse<Alert>>;
     async fn update_status(&self, id: Uuid, transition: AlertTransition) -> Result<Alert>;
@@ -804,6 +814,8 @@ pub trait AttestationRepository: Send + Sync {
     async fn get_incident(&self, id: Uuid) -> Result<Option<Incident>>;
 }
 ```
+
+<!-- CHANGED: FR-115 — AlertRepository gains find_active_by_dedup_key and record_occurrence so the unified alert generation service (3.3.4) can merge repeated triggers into one active alert instead of creating duplicates; record_occurrence increments occurrence_count, advances last_seen_timestamp, and raises severity to the higher value without changing lifecycle state -->
 
 <!-- CHANGED: FR-114 — AttestationRepository::list_failures is the sole backing query for the unified Failures list on the Attestations view, ordered newest-first by timestamp; no new trait method or service is introduced, and the unbounded stored-records fetch formerly used by the second list is removed from the view -->
 
@@ -1330,6 +1342,7 @@ tokio::spawn(background_observation_loop)
     |   |   |
     |   |   +-- Store observation via AttestationRepository::store_result()
     |   |   +-- Update dedup tracker entry
+    |   |   +-- Evaluate alert generation (FR-115): state transitions, FR-099 severity_level/last_event_id changes, FR-011 thresholds over the fresh fleet snapshot
     |   |
     |   +-- Every 10th tick (5 min / 30s = 10):
     |       +-- Full fleet reconciliation sweep (NFR-020)
@@ -1346,10 +1359,13 @@ tokio::spawn(background_observation_loop)
 | NFR-020 (Reconciliation) | The 5-minute reconciliation sweep is performed by the background task as a superset of the per-tick observation — every 10th tick performs a full fleet comparison |
 | FR-024 (Attestation Analytics) | The background task is the primary data producer for `AttestationRepository`, ensuring timeline charts have continuous data |
 | NFR-006 (Event-Driven Ingestion) | When ZeroMQ event-driven ingestion is available, the background task serves as the fallback/reconciliation mechanism rather than the primary data path |
+| FR-115 (Alert Generation) | The observation task is a mandatory alert trigger source: it feeds state transitions and FR-099 field changes into the same generation service as the notification pipeline, so polling-detected failures alert even when no notification channel is enabled |
 
 **Reuse of `record_agent_observations()`:** The background task calls the same `pub(crate) async fn record_agent_observations(state: &AppState)` used by the attestation API handlers. This function iterates agents, consults the dedup tracker on `AppState`, and stores results via `AttestationRepository::store_result()`. Sharing this function guarantees identical observation logic whether triggered by an API request or the background task.
 
 **Dedup Tracker:** `AppState` holds an `attestation_tracker: Arc<Mutex<HashMap<Uuid, (Instant, String)>>>` that maps each agent UUID to its last recorded observation timestamp and result. The tracker prevents redundant writes when an agent's state has not changed and fewer than 30 seconds have elapsed since the last recording. State changes (e.g., `pass` → `fail`) bypass the interval check and record immediately.
+
+**Alert Evaluation Hook (FR-115):** Alert evaluation runs inside the shared `record_agent_observations()` path after the store/dedup decision, so background cycles and on-demand handler invocations generate alerts identically. A recorded state transition or FR-099 field change becomes a generation trigger; an FR-087 dedup-suppressed tick produces no trigger and therefore no occurrence increment. Threshold evaluation (FR-011) runs once per cycle over the fleet snapshot assembled from that cycle's observations, and per-agent consecutive failure/timeout counters are updated from the same recorded observations.
 
 **Graceful Shutdown:** The task uses `tokio::select!` to race the interval tick against a shutdown signal (`tokio::sync::watch` or `broadcast` channel). On receiving the shutdown signal, the task breaks out of the loop, logs the number of observations recorded during its lifetime, and drops cleanly. No in-flight Verifier API calls are aborted — the current tick completes before shutdown.
 
@@ -1382,7 +1398,7 @@ ZeroMQ subscriber (NFR-006)      Verifier [revocations] webhook_url
                   |
           Severity / type mapping (FR-098)
                   |
-          Create alert in "New" state (FR-047)
+          Create or merge alert via FR-115 generation service (dedup key; severity = higher of existing/incoming)
                   |
           WebSocket fan-out on `notifications` channel (FR-100)
                   |
@@ -1395,7 +1411,7 @@ ZeroMQ subscriber (NFR-006)      Verifier [revocations] webhook_url
 * Keylime severity labels (`info` through `emergency`) are configurable per Verifier deployment (`severity_labels` / `severity_policy` in verifier.conf); the dashboard severity mapping (3.3.9) is therefore administrator-configurable (FR-098).
 * The webhook receiver responds `202 Accepted` for syntactically valid envelopes so the Verifier does not retry (Keylime treats only 200/202 as success); signature-verification failures are quarantined rather than reflected as HTTP errors (SR-031).
 * Notification payloads carry no sequence number; ordering relies on `event_time` and the 5-minute reconciliation sweep (NFR-020). Externally deleted agents are detected by that same sweep (FR-101) because upstream Keylime emits no deletion notification.
-* When neither push channel is enabled, the Verifier's persisted failure summary (`severity_level`, `last_event_id` surfaced per FR-099) and the background observation task (3.5.4) remain the fallback signal paths.
+* When neither push channel is enabled, the Verifier's persisted failure summary (`severity_level`, `last_event_id` surfaced per FR-099) and the background observation task (3.5.4) remain the fallback signal paths; both MUST feed the FR-115 generation service as `polling`-source triggers (not display-only), and their dedup keys merge with notification triggers for the same failure so a late-arriving notification never duplicates a polling-created alert.
 
 **Trace:** SRS FR-046, FR-096–FR-101, NFR-006, NFR-029, SR-031; Implementation -- `keylime-webtool-backend/src/services/notification_ingest.rs`, `keylime-webtool-backend/src/api/handlers/integrations.rs`
 
@@ -1472,8 +1488,12 @@ New --> Acknowledged --> UnderInvestigation --> Resolved
 | Resolve | Any non-terminal | `Resolved` | Optionally sets `resolution` reason |
 | Dismiss | Any non-terminal | `Dismissed` | -- |
 | Escalate | Any non-terminal | *(unchanged)* | Increments `escalation_count` |
+| Record occurrence (FR-115) | Any non-terminal | *(unchanged)* | Increments `occurrence_count`, advances `last_seen_timestamp`, raises severity to the higher value; lifecycle state, assignee, and notes untouched |
+| Auto-resolve (FR-049) | Any non-terminal except manually escalated | `Resolved` | Fires only when the FR-115 clearing condition for the alert's dedup key is met; sets `auto_resolved` and the resolution reason |
 
-**Terminal States:** `Resolved` and `Dismissed` reject all further transitions.
+**Terminal States:** `Resolved` and `Dismissed` reject all further transitions. Auto-resolve MUST NOT reopen or mutate a terminal alert; a later trigger for the same dedup key creates a new alert (FR-115).
+
+**Escalation SLA Defaults (FR-048):** CRITICAL 15 minutes, WARNING 60 minutes, INFO no automatic escalation unless configured. The escalation chain is an administrator-configured ordered recipient list per severity; an alert with no configured chain still records each escalation attempt in the audit log and raises the CRITICAL meta-alert when the chain is exhausted.
 
 **Summary Computation:** The `critical`, `warnings`, and `info` counters returned by `GET /api/alerts/summary` count **all** alerts of their respective severity regardless of lifecycle state (including `Resolved` and `Dismissed`), matching the totals shown in the Alert Center list. The Dashboard "Urgent Alerts" KPI sums only **active** (non-terminal) `critical + warnings` to represent alerts currently needing attention; its subtitle displays the per-severity breakdown (e.g., "2 critical, 2 warnings"). All three severity counters are returned by `GET /api/alerts/summary`.
 
@@ -1823,7 +1843,7 @@ Maximum 5 parallel concurrent log fetches to the Verifier API, enforced via Toki
 | FR-008 | 3.8.2 | `visualizationStore`: theme in localStorage, `data-theme` attribute |
 | FR-009 | 3.4.3 | `GET /api/alerts/notifications` |
 | FR-010 | 3.3.9 | Notification model with channel and delivery status |
-| FR-011 | 3.4.3 | `PUT /api/alerts/thresholds` |
+| FR-011 | 3.3.4, 3.4.3, 3.5.4 | `PUT /api/alerts/thresholds`; backend threshold evaluation inside the FR-087 observation cycle over the FR-001 fleet snapshot and per-agent consecutive counters, edge-triggered via FR-115 dedup |
 | FR-012 | 3.3.2, 3.4.3 | Agent summary model, `GET /api/agents` |
 | FR-013 | 3.4.2 | Paginated response format |
 | FR-014 | 3.4.3 | Agent list query params (state, ip, uuid, policy, min_failures); state filter grouped by Pull Mode (8 states) and Push Mode (4 states incl. Timeout) |
@@ -1845,7 +1865,9 @@ Maximum 5 parallel concurrent log fetches to the Verifier API, enforced via Toki
 <!-- CHANGED: FR-039 removed from traceability — two-person rule dropped; Admin authorization suffices -->
 | ~~FR-039~~ | — | ~~Removed — Admin authorization suffices; approval states remain only for optional change-management gating (FR-041)~~ |
 | FR-042 | 3.3.8, 3.3.11, 3.4.3 | `AuditRepository` trait, audit entry model, `GET /api/audit-log` |
-| FR-047 | 3.3.4, 3.3.11, 3.6.2 | `AlertRepository` trait, alert lifecycle state machine |
+| FR-047 | 3.3.4, 3.3.11, 3.6.2 | `AlertRepository` trait, alert lifecycle state machine; alerts created exclusively via FR-115 generation |
+| FR-048 | 3.3.4, 3.6.2 | `escalation_count`/`sla_window` alert fields, Escalate transition; SLA defaults (critical 15m, warning 60m) and per-severity escalation chain semantics |
+| FR-049 | 3.3.4, 3.6.2 | `auto_resolved` flag; Auto-resolve transition gated on the FR-115 clearing condition, suppressed for manually escalated alerts |
 | FR-050 | 3.3.5, 3.4.3 | Certificate model, `GET /api/certificates` |
 | FR-051 | 3.3.5 | Certificate expiry derivation from regcount |
 | FR-054 | 3.4.3 | `GET /api/attestations/pull-mode` |
@@ -1871,7 +1893,7 @@ Maximum 5 parallel concurrent log fetches to the Verifier API, enforced via Toki
 | FR-084 | 3.2.2 | `KpiCard.tsx`: optional `linkTo` prop wraps card in React Router `<Link>`; Dashboard page maps each KPI to its target route (e.g., Failed Agents → `/agents?state=failed,invalid_quote,tenant_failed`) |
 | FR-085 | 3.2.2 | `Alerts.tsx`: three Recharts donut `PieChart` components below alert table — By Severity, By Type, By State; clickable segments navigate to `/alerts?{dimension}={value}` with filter pre-applied; color maps match Dashboard alert chart (FR-047) |
 | FR-086 | 3.2.2 | `Integrations.tsx`: Topology/List view toggle with localStorage persistence, node health icons reusing FR-081 query cache; SSH Connect action (`ssh://` URI) rendered only for Operator/Admin (SR-003) AND when active environment mode is Production (FR-074) |
-| FR-087 | 3.5.4, 3.8.1 | Background `tokio::spawn` observation task, `record_agent_observations()` reuse, dedup tracker, configurable interval |
+| FR-087 | 3.5.4, 3.8.1 | Background `tokio::spawn` observation task, `record_agent_observations()` reuse, dedup tracker, configurable interval; FR-115 alert evaluation hook and FR-011 threshold evaluation per cycle |
 | FR-088 | 3.1.3, 3.2.4 | Cockpit plugin manifest.json, sidebar registration, Cockpit context view |
 | FR-089 | 3.1.3, 3.4.6 | cockpit.http() REST proxy through cockpit-bridge |
 | FR-090 | 3.1.3, 3.4.6 | websocket-stream1 raw channel through cockpit-bridge |
@@ -1882,7 +1904,7 @@ Maximum 5 parallel concurrent log fetches to the Verifier API, enforced via Toki
 | FR-095 | 3.4.3 | `GET /api/performance/registrar` — reachability, latency, agent count, registration throughput |
 | FR-096 | 3.3.9, 3.4.3, 3.5.5 | Ingested notification record, `GET /api/alerts/notifications`, ingestion pipeline with dedup |
 | FR-097 | 3.4.3, 3.5.5 | `POST /api/integrations/notifications/revocation` webhook receiver with async processing |
-| FR-098 | 3.3.4, 3.3.9, 3.5.5 | Severity mapping table, alert creation from ingested notifications |
+| FR-098 | 3.3.4, 3.3.9, 3.5.5 | Severity mapping table, alert creation from ingested notifications through the FR-115 generation service (merge with polling alerts, highest severity wins) |
 | FR-099 | 3.3.2, 3.4.3 | `severity_level`/`last_event_id` agent model fields, agent detail overview panel |
 | FR-100 | 3.4.3, 3.4.4 | `notifications` WebSocket channel, `PUT /api/alerts/notifications/:id/read`, toast component |
 | FR-101 | 3.5.4, 3.5.5 | Reconciliation sweep fleet-diff extension for external deletion detection |
@@ -1899,6 +1921,9 @@ Maximum 5 parallel concurrent log fetches to the Verifier API, enforced via Toki
 | FR-112 | 3.3.11, 3.4.2, 3.4.3 | `GET /api/attestations/failures` accepts `page`/`page_size`/`result` query parameters (`page` defaults to 1, `page_size` to 5, aligned with the FR-111 selector default); `FailureFilter` carries pagination state through `AttestationRepository::list_failures`; responses use the `PaginatedResponse<AttestationFailure>` wrapper; `page_size` capped at 100, values below 1 rejected with 400, pages beyond `total_pages` return empty items with correct totals; sole data source for the unified Failures list (FR-114) with the item schema unchanged (`agent_id`, `failure_type`, `detail`, `severity`, `timestamp` — no `latency_ms`) |
 | FR-113 | 3.2.2 | `Attestations.tsx`: "Show All" button rendered next to the Failed/Timed Out KPI cards only while a result filter is active (hidden/disabled otherwise); click clears the FR-110 filter — chart series, failure breakdown, and the unified Failures list (FR-114) return to unfiltered data, both cards lose the selected state, `?result=` is removed and unified-list pagination resets to page 1 with the page size preserved; no backend change (unfiltered FR-112 request) |
 | FR-114 | 3.2.2, 3.4.2, 3.4.3 | `Attestations.tsx`: single unified "Failures" list replacing the FR-025 failure categorization list and the unbounded FR-087 stored-records list, served solely by `GET /api/attestations/failures` (`PaginatedResponse<AttestationFailure>`, newest-first by timestamp with deterministic tie-break, superseding FR-024's ranked "top failing agents" list); the view MUST NOT fetch `GET /api/attestations` (deprecated for this view, retained for other consumers); composes FR-110 `result=failed\|timed_out` filtering, FR-111 pagination, FR-113 "Show All" reset, FR-084 deep links, and FR-082 hyperlinks on every page |
+
+| FR-115 | 3.3.4, 3.3.11, 3.5.4, 3.5.5, 3.6.2 | Unified `services/alert_generation.rs` evaluation service; alert model `dedup_key`/`occurrence_count`/`last_seen_timestamp` fields and `agent_unresponsive`/`threshold_breach` types; `AlertRepository::find_active_by_dedup_key`/`record_occurrence`; polling (FR-087/FR-099), notification (FR-098), threshold (FR-011), and domain triggers merged source-independently with highest-severity-wins |
+<!-- CHANGED: Added FR-115 row for unified alert generation and deduplication; also added previously missing FR-048/FR-049 traceability rows -->
 
 <!-- CHANGED: Added FR-109 row for chained delete with optional Registrar registration removal -->
 
