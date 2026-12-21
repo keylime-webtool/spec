@@ -7,7 +7,7 @@ Formal requirements and design documents for the
 
 | Document | Description |
 |----------|-------------|
-| [SRS-Keylime-Monitoring-Tool.md](SRS-Keylime-Monitoring-Tool.md) | Software Requirements Specification — 113 functional, 30 non-functional, and 29 security requirements (172 active) with Gherkin acceptance criteria. Section 7 cross-references the companion SDD, where implementation refinements (IR-001–IR-025) that emerged during development are documented. |
+| [SRS-Keylime-Monitoring-Tool.md](SRS-Keylime-Monitoring-Tool.md) | Software Requirements Specification — 115 functional, 30 non-functional, and 29 security requirements (174 active) with Gherkin acceptance criteria. Section 7 cross-references the companion SDD, where implementation refinements (IR-001–IR-025) that emerged during development are documented. |
 | [SDD-Keylime-Monitoring-Tool.md](SDD-Keylime-Monitoring-Tool.md) | Software Design Description (IEEE 1016-2009) — architecture, component decomposition, data models, API contracts, interaction patterns, state machines, and deployment topology. Section 6 is the SRS traceability matrix and records a per-requirement implementation `Status`. |
 | [scripts/implementation_status.py](scripts/implementation_status.py) | Status-of-Implementation reporter — enumerates the SDD §6 `Status` values and computes a weighted implementation percentage (see below). |
 
