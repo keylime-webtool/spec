@@ -150,6 +150,9 @@ The System transforms Keylime from a CLI-driven security tool into a visual oper
 | FR-113 | "Show All" reset control clearing the Attestation Analytics result filter | MUST | Attestation Analytics - Overview Dashboard |
 | FR-114 | Unified paginated Failures list on the Attestation Analytics view replacing the failure categorization and stored-records lists | MUST | Attestation Analytics - Failure Analysis |
 | FR-115 | Unified alert generation and deduplication across polling, notifications, thresholds, and domain conditions | MUST | Revocation - Alert Workflow |
+| FR-116 | Admin-configurable backend environment settings surface | MUST | Settings - Configuration Persistence |
+
+<!-- CHANGED: Added FR-116 for an Admin-only backend environment settings surface — environment-variable-backed configuration was invisible to the frontend and required env edits plus a restart to change -->
 
 <!-- CHANGED: Added FR-115 for unified alert generation and deduplication across polling observations (FR-087), ingested notifications (FR-098), thresholds (FR-011), and domain conditions — previously no normative path existed from a polling-detected failure to an FR-047 alert, so failing/timing-out agents could exist with zero alerts -->
 
@@ -2431,7 +2434,7 @@ Feature: Mock/Production Environment Toggle
 
 ### FR-075: TOML Config File Persistence for Backend Settings
 
-**Description:** The System MUST persist backend configuration changes (Verifier/Registrar URLs, mTLS certificate paths) to a TOML file on disk so they survive backend restarts. At startup, the configuration MUST be loaded with priority: persisted TOML file > environment variables > compiled defaults. File writes MUST be atomic (write to temporary file, then rename) and MUST run on a blocking thread to avoid stalling the async runtime. Write failures MUST log a warning but MUST NOT fail the API request. The config path MUST be resolved as: `KEYLIME_WEBTOOL_CONFIG` environment variable > `~/.config/keylime-webtool/settings.toml` > no persistence (in-memory only).
+**Description:** The System MUST persist backend configuration changes (Verifier/Registrar URLs, mTLS certificate paths, and the FR-116 environment settings) to a TOML file on disk so they survive backend restarts. At startup, the configuration MUST be loaded with priority: persisted TOML file > environment variables > compiled defaults. File writes MUST be atomic (write to temporary file, then rename) and MUST run on a blocking thread to avoid stalling the async runtime. Write failures MUST log a warning but MUST NOT fail the API request. The config path MUST be resolved as: `KEYLIME_WEBTOOL_CONFIG` environment variable > `~/.config/keylime-webtool/settings.toml` > no persistence (in-memory only).
 
 **Trace:** Settings - Configuration Persistence
 
@@ -4056,6 +4059,65 @@ Feature: Unified Alert Generation and Deduplication
     Given an agent-unresponsive WARNING alert is active for push-mode agent "agent-017" in TIMEOUT (103)
     When agent "agent-017" records a successful attestation submission and pass observation
     Then the alert MUST auto-resolve per FR-049 with the auto-resolved flag set
+```
+
+### FR-116: Admin-Configurable Backend Environment Settings Surface
+
+**Description:** The System MUST expose the backend's environment-variable-backed configuration in the Settings view under a "Backend Environment" section, accessible only to the Admin role (SR-003); non-Admin users MUST see an access-required notice instead of the section content. The backend MUST provide `GET /api/settings/environment` returning an inventory of every environment-variable-backed setting, each entry including: the variable name, a human-readable description, the effective value (for secret-class settings, only a set/unset indicator — the value MUST NOT be returned or logged), the configuration source (`persisted` TOML file, `environment` variable, or compiled `default`, following the FR-075 precedence), and the mutability class:
+
+| Mutability class | Semantics |
+|---|---|
+| `hot_apply` | Applied immediately without a backend restart; reflected in subsequent API responses |
+| `restart_required` | Persisted to the TOML settings file (FR-075) and applied at the next backend restart; the UI MUST display a restart-required indicator |
+| `read_only` | Displayed for visibility only; not editable (bootstrap, secret, auth-lifecycle, and not-yet-runtime-mutable settings) |
+
+The backend MUST provide `PUT /api/settings/environment` (Admin only) accepting updates for settings classified `hot_apply` or `restart_required`. The initial editable set MUST be: `ATTESTATION_FAILURES_MAX_PAGE_SIZE` (`hot_apply`), `OBSERVATION_INTERVAL_SECS` (`restart_required`), and `METRICS_INTERVAL_SECS` (`restart_required`). Additional settings MAY join the editable set in future revisions without a new requirement, provided each is classified per the table above and its semantics match its class. Secret-class settings (`JWT_SECRET`, `OIDC_CLIENT_SECRET`, `SIEM_SPLUNK_TOKEN`) and bootstrap settings (`KEYLIME_WEBTOOL_CONFIG`) MUST be classified `read_only` and MUST NOT be writable through this API. Updates MUST be validated as a whole: any invalid value MUST reject the request with 400 and MUST NOT partially apply. Bounds: interval settings MUST be positive integers no greater than 3600; the failure-list page-size cap MUST be a positive integer no greater than 1000. Every successful update MUST persist via the FR-075 mechanism, record a `config_change` audit entry (FR-042) attributed to the acting Admin, and return the updated inventory. Every Settings view that consumes Keylime connection URLs (including the Performance view) MUST read them from the live runtime configuration, never from the process environment at request time.
+
+**Trace:** Settings - Configuration Persistence; FR-075; SR-003; FR-042; FR-112
+
+```gherkin
+Feature: Admin-Configurable Backend Environment Settings
+
+  Scenario: Admin views the environment inventory
+    Given the user has the Admin role
+    When the user opens the Backend Environment section in Settings
+    Then the System MUST list every environment-variable-backed setting
+    And each entry MUST show its effective value, configuration source, and mutability class
+    And entries classified restart_required MUST display a restart-required indicator
+
+  Scenario: Admin updates a hot-apply setting
+    Given the user has the Admin role
+    And the failure-list page-size cap is 100
+    When the user sets ATTESTATION_FAILURES_MAX_PAGE_SIZE to 50 and saves
+    Then the backend MUST apply the new cap immediately without a restart
+    And a subsequent GET /api/attestations/failures?page_size=50 request MUST be served with the new cap
+    And a config_change audit entry MUST be recorded per FR-042
+
+  Scenario: Admin updates a restart-required setting
+    Given the user has the Admin role
+    When the user sets OBSERVATION_INTERVAL_SECS to 60 and saves
+    Then the backend MUST persist the value to the TOML settings file
+    And the running backend MUST keep its current observation interval until restart
+    And after a backend restart the observation task MUST run at the 60-second interval
+    And a config_change audit entry MUST be recorded per FR-042
+
+  Scenario: Non-Admin is denied
+    Given the user has the Operator or Viewer role
+    When the user opens the Backend Environment section or calls the environment settings API
+    Then the backend MUST deny the request with an insufficient permissions error
+    And the Settings view MUST show an access-required notice instead of the inventory
+
+  Scenario: Secret values are never returned
+    Given JWT_SECRET is set in the backend environment
+    When the Admin requests the environment inventory
+    Then the JWT_SECRET entry MUST report only whether it is set
+    And its value MUST NOT appear in the response or in any audit entry
+
+  Scenario: Invalid value rejected atomically
+    Given the user has the Admin role
+    When the user submits OBSERVATION_INTERVAL_SECS 0 together with METRICS_INTERVAL_SECS 45
+    Then the System MUST reject the request with 400
+    And neither value MUST be applied or persisted
 ```
 
 ---
