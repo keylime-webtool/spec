@@ -1844,6 +1844,7 @@ Maximum 5 parallel concurrent log fetches to the Verifier API, enforced via Toki
 <!-- CHANGED: Traceability matrix updated — FR-063 added, mapping the Prometheus /metrics scrape endpoint and its background collector to design view 3.4.3 -->
 <!-- CHANGED: Traceability matrix updated — FR-102 through FR-108, NFR-030, and SR-032 added for Direct Mode -->
 <!-- CHANGED: Added Status column to the Section 6 tables with a controlled vocabulary (Implemented / Partial / Not implemented / Removed) and initial evidence-based values; update Status when implementation state changes -->
+<!-- CHANGED: Completed Section 6 coverage — added rows with evidence-based Status for every SRS inventory requirement (including Removed FR-053, SR-017, SR-018, SR-027 and Unused FR-040); Status mirrored in SRS Section 2 -->
 
 **Status semantics:** The `Status` column records implementation state and MUST be updated whenever a requirement's implementation state changes:
 
@@ -1851,8 +1852,9 @@ Maximum 5 parallel concurrent log fetches to the Verifier API, enforced via Toki
 * `Partial` — surface exists but a core path is stub, placeholder, synthetic, or config-only
 * `Not implemented` — no functional path yet (design only)
 * `Removed` — requirement withdrawn from the SRS
+* `Unused` — identifier reserved but never assigned (excluded from denominators, like `Removed`)
 
-Status records implementation, not verification: a requirement is *verified* only via its Gherkin scenarios in the SRS and the corresponding BDD tags in `keylime-webtool-test`. Not every active SRS requirement has a §6 row yet; absence of a row is not a status.
+Status records implementation, not verification: a requirement is *verified* only via its Gherkin scenarios in the SRS and the corresponding BDD tags in `keylime-webtool-test`. Every inventory requirement has a §6 row whose `Status` is mirrored exactly in SRS §2; `scripts/implementation_status.py` rejects any mismatch or missing row.
 
 ### 6.1 Functional Requirements
 
@@ -1872,37 +1874,64 @@ Status records implementation, not verification: a requirement is *verified* onl
 | FR-012 | 3.3.2, 3.4.3 | Agent summary model, `GET /api/agents` | Implemented |
 | FR-013 | 3.4.2 | Paginated response format | Implemented |
 | FR-014 | 3.4.3 | Agent list query params (state, ip, uuid, policy, min_failures); state filter grouped by Pull Mode (8 states) and Push Mode (4 states incl. Timeout) | Implemented |
+| FR-015 | 3.4.3 | `GET /api/agents` `ip` query param substring filter in `filter_agent_summaries`; no CIDR parsing or validation | Partial |
 | FR-016 | 3.4.3 | `POST /api/agents/bulk` | Implemented |
+| FR-017 | 3.2.2 | Integrations `TopologyView` service topology only; no agent-distribution view grouped by datacenter, rack, or subnet | Not implemented |
 | FR-018 | 3.3.2, 3.4.3 | Full agent model, `GET /api/agents/:id` | Implemented |
 | FR-019 | 3.4.3, 3.6.1 | `POST /api/agents/:id/actions/:action` | Implemented |
 | FR-020 | 3.4.3 | Agent detail tabs: timeline, TPM Policy, IMA, boot, certs, raw (with backend/registrar/verifier source selector, copy button per FR-083) | Implemented |
 | FR-021 | 3.4.3 | TPM Policy tab — reads `tpm_policy` from agent detail (`GET /api/agents/:id`) | Implemented |
+| FR-022 | 3.4.3 | `GET /api/agents/:id/pcr` raw passthrough; no baseline comparison, changed highlight, or acknowledge/investigate actions | Not implemented |
+| FR-023 | 3.2.2, 3.4.3 | Agent detail `CertsTab` links to certificate detail; PCR rows are static with no PCR-to-IMA navigation | Partial |
 | FR-024 | 3.2.2, 3.3.11, 3.4.3, 3.7.1 | `AttestationRepository` trait, `FallbackAttestationRepository`, timeline algorithm; overview now includes the unified Failures list (FR-114) instead of a separate "top failing agents" ranked list; `Attestations.tsx`: hourly volume chart (including legend) and its empty-state placeholder vertically centered in the panel below the "Hourly Volume" title (title stays at top) when the panel is taller than the chart content — layout-only flex centering, no data, series-filtering (FR-110), or backend change | Implemented |
 | FR-025 | 3.3.4, 3.4.3 | Alert types and severity; categorized failure entries are rendered in the unified Failures list (FR-114) via `GET /api/attestations/failures` | Implemented |
 | FR-026 | 3.3.6 | Failure correlation types | Partial |
+| FR-027 | 3.3.4, 3.4.3 | `root_cause` / `suggested_root_cause` schema and incident handlers returning not implemented; no root-cause generation | Partial |
+| FR-028 | 3.4.3 | `POST /api/attestations/incidents/:id/rollback` stub; standalone policy rollback exists but is not wired from the incident view | Partial |
 | FR-029 | 3.4.3 | `GET /api/attestations/push-mode` | Implemented |
 | FR-030 | 3.3.6, 3.4.3 | Pipeline stages, `GET /api/attestations/pipeline/:id` | Partial |
+| FR-031 | 3.3.6, 3.4.3 | Pipeline stages with fabricated per-stage durations derived from agent state; no real per-stage timing or success-rate metrics | Partial |
+| FR-032 | — | — (design only; no IMA quote-progress or gap-detection design element in §3) | Not implemented |
 | FR-033 | 3.3.7, 3.4.3 | Policy model with kind discriminator | Implemented |
 | FR-034 | 3.3.11, 3.4.3 | `PolicyRepository` trait, policy CRUD endpoints | Implemented |
 | FR-035 | 3.3.11, 3.4.3 | `PolicyRepository::list_versions/diff/rollback` | Implemented |
+| FR-036 | 3.3.7, 3.4.3 | Unified policy model with kind discriminator and measured boot CRUD via policy endpoints; no create-from-reference-boot-log or group association | Partial |
 | FR-037 | 3.4.3 | `GET /api/policies/assignment-matrix` | Implemented |
 | FR-038 | 3.4.3 | `POST /api/policies/:id/impact` | Implemented |
 <!-- CHANGED: FR-039 removed from traceability — two-person rule dropped; Admin authorization suffices -->
 | ~~FR-039~~ | — | ~~Removed — Admin authorization suffices; approval states remain only for optional change-management gating (FR-041)~~ | Removed |
+| FR-040 | — | *(Unused — identifier never assigned)* | Unused |
+| FR-041 | 3.3.7, 3.6.3 | Policy approval states reserved for optional external change-management gating; no ServiceNow or Jira integration | Not implemented |
 | FR-042 | 3.3.8, 3.3.11, 3.4.3 | `AuditRepository` trait, audit entry model, `GET /api/audit-log` | Implemented |
+| FR-043 | 3.3.8, 3.4.3 | Audit `actor` / `action` fields and `GET /api/audit-log`; Keylime authorization-provider identity categories are not tracked | Partial |
+| FR-044 | 3.3.8 | Audit entry model; `regcount` is passed through on the agent model with no identity-verification event monitoring | Not implemented |
+| FR-045 | — | — (design only; no authorization anomaly-detection design element in §3) | Not implemented |
+| FR-046 | 3.3.9, 3.4.3, 3.5.5 | `GET /api/integrations/revocation-channels` reports ZeroMQ and webhook health; agent-REST channel, queue depth, and retry monitoring absent | Partial |
 | FR-047 | 3.3.4, 3.3.11, 3.6.2 | `AlertRepository` trait, alert lifecycle state machine; alerts created exclusively via FR-115 generation; alert list rendered paginated (FR-117) and served page by page by the paginated alert list API (FR-118) | Implemented |
 | FR-048 | 3.3.4, 3.6.2 | `escalation_count`/`sla_window` alert fields, Escalate transition; SLA defaults (critical 15m, warning 60m) and per-severity escalation chain semantics | Implemented |
 | FR-049 | 3.3.4, 3.6.2 | `auto_resolved` flag; Auto-resolve transition gated on the FR-115 clearing condition, suppressed for manually escalated alerts | Partial |
 | FR-050 | 3.3.5, 3.4.3 | Certificate model, `GET /api/certificates` | Implemented |
 | FR-051 | 3.3.5 | Certificate expiry derivation from regcount | Implemented |
+| FR-052 | 3.3.5, 3.4.3 | Certificate model detail fields, `GET /api/certificates/:id` and PEM/DER download; certificate chain is always empty and EK chain validation is a stub | Partial |
+| ~~FR-053~~ | — | ~~Removed — no Keylime API for renewal~~ | Removed |
 | FR-054 | 3.4.3 | `GET /api/attestations/pull-mode` | Implemented |
 | FR-055 | 3.4.3 | `GET /api/attestations/push-mode` | Implemented |
+| FR-056 | 3.3.3, 3.4.3 | Pull/push state enums and `attestation_mode` on the unified fleet list; no unified/pull/push toggle or mode drill-down view | Partial |
 | FR-057 | 3.4.3, 3.7.3 | `GET /api/integrations/status` with health probes | Implemented |
+| FR-058 | 3.4.3, 3.7.3 | `GET /api/integrations/durable` placeholder reporting TimescaleDB and Redis as not_configured; no Rekor, TSA, or SQL backend probing | Partial |
 | FR-059 | 3.4.3 | `GET /api/compliance/frameworks`, `/reports/:framework` | Implemented |
+| FR-060 | 3.4.3 | `POST /api/compliance/reports/:framework/export` routed stub returning not implemented; no PDF or CSV generation | Partial |
 | FR-061 | 3.3.8, 3.3.11, 3.7.4 | `AuditRepository::append` with hash chain | Partial |
+| FR-062 | 3.3.4 | `external_ticket_id` alert field only; no ServiceNow, Jira, PagerDuty, or OpsGenie integration | Not implemented |
 | FR-063 | 3.4.3 | `GET /metrics` — auth-free Prometheus scrape endpoint, `SIEM_PROMETHEUS_ENABLED`-gated background collector | Partial |
 | FR-064 | 3.4.3 | `GET /api/performance/verifiers` | Implemented |
+| FR-065 | 3.4.3 | `GET /api/performance/database` placeholder zero-value pool metrics; no real connection-pool monitoring | Partial |
+| FR-066 | 3.4.3 | `GET /api/performance/api-response-times` measures a single Verifier round-trip; no tracked-endpoint percentiles or error rates | Partial |
+| FR-067 | 3.4.3 | `GET /api/performance/config` returns live client URLs and mTLS state with drift hardcoded false; no Keylime settings baseline comparison | Partial |
+| FR-068 | 3.4.3 | `GET /api/performance/capacity` utilization against hardcoded caps; no growth-trend projections or scaling dates | Partial |
 | FR-069 | 3.3.3, 3.4.3 | Agent state enumeration, `GET /api/attestations/state-machine` | Implemented |
+| FR-070 | — | — (design only; frontend `api_version` type field only, no version-distribution endpoint or view) | Not implemented |
+| FR-071 | — | — (design only; no AI Assistant or MCP design element in §3) | Not implemented |
 | FR-072 | 3.3.1, 3.4.3, 3.8.1 | `Arc<RwLock<Arc<KeylimeClient>>>`, `GET/PUT /api/settings/keylime` | Implemented |
 | FR-073 | 3.4.3, 3.8.1 | `GET/PUT /api/settings/certificates`, mTLS client reconstruction | Implemented |
 | FR-074 | 3.2.2 | Settings page mock/production segmented control | Implemented |
@@ -1975,13 +2004,29 @@ Status records implementation, not verification: a requirement is *verified* onl
 |---------|-------------|--------------|--------|
 | NFR-001 | 3.8.2, 5.2 | 30s refresh interval, TanStack Query stale time | Implemented |
 | NFR-002 | 3.3.3 | Pull-mode (v2) and push-mode (v3) state enums | Implemented |
+| NFR-003 | 3.1.1, 3.1.2 | System boundary consumes Verifier and Registrar REST APIs via mTLS only; no Keylime components are modified | Implemented |
 | NFR-004 | 3.2.3 | React 18, TypeScript 5.6, Vite 6.0 | Implemented |
 | NFR-005 | 3.2.3 | Axum 0.8, Tokio, 10K WebSocket target | Partial |
+| NFR-006 | 3.5.5 | ZeroMQ revocation subscriber with signature-verified ingestion; attestation state still comes from the polling loop, so event-driven ingestion is not the primary data path | Partial |
+| NFR-007 | 3.5.4 | Background polling at 30s and frontend refetch interval; no ETag handling or adaptive backpressure | Partial |
+| NFR-008 | 5.2 | Performance overlay event-driven scale target with a functional ZeroMQ mechanism; 100K-agent scale is unvalidated | Partial |
+| NFR-009 | 3.5.4, 5.2 | Polling observation loop over the fleet; ~1,000-agent operation within Verifier load limits is unvalidated | Partial |
+| NFR-010 | — | — (design only; single-instance deployment, no Active/Passive failover design in §3) | Not implemented |
+| NFR-011 | — | — (design only; process-local event bus, no Active/Active multi-node design in §3) | Not implemented |
+| NFR-012 | 3.2.3, 3.8 | Bundled frontend assets with no CDN and offline image transfer; offline EK-certificate validation is a stub | Partial |
+| NFR-013 | 3.2.3 | Backend compiles to a single release binary with no CDN assets; the binary does not serve the frontend, which ships as a separate nginx image | Partial |
+| NFR-014 | 3.2.2 | Frontend ARIA labels, roles, and focus-visible styles; WCAG 2.1 AA conformance is unverified by any automated audit | Partial |
+| NFR-015 | 3.8 | OCI container deployment shipped; Helm, main-stack RPM, and systemd options are absent (RPM exists only for the Cockpit plugin) | Partial |
 | NFR-016 | 3.3.11, 5.2 | In-memory repository fallback, `InMemoryCacheBackend` fallback | Implemented |
 | NFR-017 | 3.7.3 | Circuit breaker: threshold 5, reset 60s | Implemented |
+| NFR-018 | 5.1 | Rate limiting design row only; no per-user or global limiter is implemented in the backend or the deployed proxy | Not implemented |
 | NFR-019 | 3.3.11, 3.8.3 | `CacheBackend` trait, tiered TTLs | Implemented |
+| NFR-020 | 3.5.4, 5.2 | Background observation task performs a full-fleet reconciliation sweep every 10th tick (5 minutes at the default 30s interval) | Implemented |
 | NFR-021 | 3.4.4 | WebSocket `/ws/events` | Partial |
+| NFR-022 | — | — (design only; no signed update-package or SBOM mechanism in any deployment design) | Not implemented |
 | NFR-023 | 3.8.4 | Tokio semaphore, max 5 parallel fetches | Implemented |
+| NFR-024 | — | — (design only; no AI Assistant surface exists for the query performance or rate-limiting targets) | Not implemented |
+| NFR-025 | 3.3.11, 3.8.1 | `Repository` abstraction with zero-config in-memory default and SQLite WAL auto-schema; the postgres/TimescaleDB backend is unwired | Partial |
 | NFR-026 | 3.2.4, 5.1 | PatternFly 6 component library, CSS variable inheritance from Cockpit theme | Implemented |
 | NFR-027 | 3.2.4, 5.1 | Cockpit iframe isolation, no cross-plugin shared state | Implemented |
 | NFR-028 | 3.1.3, 3.4.6, 5.1 | cockpit-bridge mandatory proxy, no direct browser-to-backend connections | Implemented |
@@ -1997,12 +2042,30 @@ Status records implementation, not verification: a requirement is *verified* onl
 | SR-003 | 3.6.2, 5.1 | Three-tier RBAC: Viewer, Operator, Admin | Implemented |
 | SR-004 | 3.1.2 | mTLS with rustls for Keylime APIs | Implemented |
 | SR-005 | 3.8.1 | `MtlsConfig.key`: HSM/Vault URI | Partial |
+| SR-006 | 3.8.1, 5.1 | `MtlsConfig.key` HSM/Vault URI configuration; the client explicitly rejects pkcs11 and vault URIs and loads a plain file PEM only | Not implemented |
+| SR-007 | 3.1.2, 5.1 | TLS design overlay; the optional Keylime mTLS path uses rustls, but plain-HTTP defaults and cleartext internal hops remain | Partial |
+| SR-008 | 3.1.2, 5.1 | TLS 1.3 minimum enforced at the shipped browser-facing nginx edge; the backend binary itself serves plain HTTP behind it | Implemented |
+| SR-009 | 3.1.2, 5.1 | rustls mTLS client to Keylime APIs (TLS 1.2 floor by library default, no explicit pin); plain http URLs are still accepted and hostname verification is disabled on that path | Partial |
 | SR-010 | 3.5.3 | JWT claims with 15-min TTL | Implemented |
 | SR-011 | 3.5.3, 5.1 | Server-side SessionStore with revocation | Implemented |
+| SR-012 | 5.1 | CSP and security headers shipped at the deployed nginx proxy only; the backend sends no security-headers middleware and there is no input-sanitization layer beyond framework escaping | Partial |
 | SR-013 | 3.3.11, 5.1 | Repository trait API excludes raw TPM/IMA/boot/PoP types | Implemented |
 | SR-014 | 3.3.11, 5.1 | Repository trait API excludes PoP token types | Implemented |
 | SR-015 | 3.3.11, 3.7.4 | `AuditRepository` append-only trait, SHA-256 hash chain | Partial |
+| SR-016 | 5.1 | SSRF protection design row only; the webhook URL configuration is never wired to any outbound sender and no allowlist validation exists | Not implemented |
+| ~~SR-017~~ | — | ~~Removed — Admin authorization suffices without a second approval~~ | Removed |
+| ~~SR-018~~ | — | ~~Removed — Admin authorization suffices without a second approval~~ | Removed |
+| SR-019 | 3.5.3, 5.1 | `tenant_id` JWT claim defaulting to a single tenant; no tenant filtering or cross-tenant isolation is enforced in repositories or handlers | Partial |
+| SR-020 | — | — (design only; no SECRET/CONFIDENTIAL/INTERNAL classification labels or enforcement in §3 or §5) | Not implemented |
+| SR-021 | 3.6.3, 5.1 | Admin-only policy write operations blocked at the proxy layer; general write operations remain available to the Operator role | Partial |
+| SR-022 | — | — (design only; mTLS is in-process via the client, no Envoy/Ghostunnel sidecar option in §3) | Not implemented |
 | SR-023 | 3.2.3 | `#![forbid(unsafe_code)]` on Rust crate | Implemented |
+| SR-024 | 3.8.3, 5.1 | Tiered cache TTLs shipped; cache entries are stored unsigned with no signature verification or poisoning alert | Partial |
+| SR-025 | 3.3.2, 5.1 | `regcount` and TPM identity fields are parsed and displayed; no TPM-key-change comparison or identity-change alert exists | Partial |
+| SR-026 | 3.3.8, 3.8.1 | `log_retention_days` default 365 configuration is never read; append-only audit storage retains entries indefinitely de facto, with no archival mechanism | Partial |
+| ~~SR-027~~ | — | ~~Removed — two-person rule removed; Admin authorization suffices~~ | Removed |
+| SR-028 | 3.5.3, 5.1 | Fixed 900s JWT expiry shipped; the configurable session timeout is never read and there is no idle/activity-based timeout | Partial |
+| SR-029 | 5.1 | Rate limiting design row only; no limiter on the session-creation endpoint in the backend or the deployed proxy | Not implemented |
 | SR-030 | 3.5.3, 5.1 | PAM authentication replaces OIDC/JWT in Cockpit mode; system group → RBAC role mapping | Implemented |
 | SR-031 | 3.5.5, 5.1 | Signature verification gate on ingestion, quarantine store, audit integration | Implemented |
 | SR-032 | 3.1.4, 5.1 | Browser-held mTLS client key (scoped SR-005 deviation); Keylime client-cert authorization as sole access-control boundary; production-only restriction | Implemented |

@@ -7,9 +7,9 @@ Formal requirements and design documents for the
 
 | Document | Description |
 |----------|-------------|
-| [SRS-Keylime-Monitoring-Tool.md](SRS-Keylime-Monitoring-Tool.md) | Software Requirements Specification — 115 functional, 30 non-functional, and 29 security requirements (174 active) with Gherkin acceptance criteria. Section 7 cross-references the companion SDD, where implementation refinements (IR-001–IR-025) that emerged during development are documented. |
-| [SDD-Keylime-Monitoring-Tool.md](SDD-Keylime-Monitoring-Tool.md) | Software Design Description (IEEE 1016-2009) — architecture, component decomposition, data models, API contracts, interaction patterns, state machines, and deployment topology. Section 6 is the SRS traceability matrix and records a per-requirement implementation `Status`. |
-| [scripts/implementation_status.py](scripts/implementation_status.py) | Status-of-Implementation reporter — enumerates the SDD §6 `Status` values and computes a weighted implementation percentage (see below). |
+| [SRS-Keylime-Monitoring-Tool.md](SRS-Keylime-Monitoring-Tool.md) | Software Requirements Specification — 115 functional, 30 non-functional, and 29 security requirements (174 active) with Gherkin acceptance criteria. Section 2 is the requirements inventory and carries a per-requirement `Status` column mirroring SDD §6. Section 7 cross-references the companion SDD, where implementation refinements (IR-001–IR-025) that emerged during development are documented. |
+| [SDD-Keylime-Monitoring-Tool.md](SDD-Keylime-Monitoring-Tool.md) | Software Design Description (IEEE 1016-2009) — architecture, component decomposition, data models, API contracts, interaction patterns, state machines, and deployment topology. Section 6 is the SRS traceability matrix — the source of truth for the per-requirement implementation `Status` mirrored in SRS §2. |
+| [scripts/implementation_status.py](scripts/implementation_status.py) | Status-of-Implementation reporter — enumerates the `Status` values in SRS §2 and SDD §6 (cross-checking they agree) and computes a weighted implementation percentage (see below). |
 
 ## Methodology
 
@@ -22,7 +22,7 @@ These specifications follow **Spec-Driven Development (SDD)**:
 
 ## Implementation Status
 
-SDD Section 6 records an implementation `Status` per requirement (`Implemented`, `Partial`, `Not implemented`, `Removed`; semantics defined at the head of Section 6). Update the `Status` whenever a requirement's implementation state changes.
+SDD Section 6 records an implementation `Status` per requirement (`Implemented`, `Partial`, `Not implemented`, `Removed`, `Unused`; semantics defined at the head of Section 6 and at the head of SRS Section 2). The `Status` column in SRS Section 2 mirrors SDD Section 6 exactly and MUST be updated in the same change whenever a requirement's implementation state changes; `scripts/implementation_status.py` fails if the two disagree or if any requirement is missing from either table.
 
 To enumerate the Status of Implementation and compute a weighted percentage, run:
 
@@ -32,7 +32,7 @@ To enumerate the Status of Implementation and compute a weighted percentage, run
 ./scripts/implementation_status.py --partial-weight 0.5   # Partial credit (default)
 ```
 
-The weighted score credits `Implemented` as 1.0, `Partial` as the `--partial-weight` value (0.5 by default), and `Not implemented` as 0; `Removed` rows are excluded. Percentages are reported over both the requirements covered by a Section 6 row and the full active SRS inventory (requirements without a Section 6 row count as `Not implemented` in the latter).
+The weighted score credits `Implemented` as 1.0, `Partial` as the `--partial-weight` value (0.5 by default), and `Not implemented` as 0; `Removed` and `Unused` rows are excluded. Percentages are reported over both the requirements covered by a Section 6 row and the full active SRS inventory (requirements without a Section 6 row count as `Not implemented` in the latter; the reporter now rejects such gaps instead of only counting them).
 
 ## License
 

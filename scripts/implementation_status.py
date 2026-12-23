@@ -1,10 +1,12 @@
 #!/usr/bin/env python3
-"""Report Status of Implementation (SoI) from SDD Section 6.
+"""Report Status of Implementation (SoI) from SDD Section 6 and SRS Section 2.
 
 Parses the Status column of the SRS Traceability Matrix tables in
-SDD-Keylime-Monitoring-Tool.md and the active-requirement inventory in
-SRS-Keylime-Monitoring-Tool.md, then enumerates requirements by status
-per category (FR/NFR/SR) and overall.
+SDD-Keylime-Monitoring-Tool.md (the source of truth) and the mirroring
+Status column of the Requirements Inventory tables in
+SRS-Keylime-Monitoring-Tool.md, cross-checks that the two agree for
+every requirement, then enumerates requirements by status per category
+(FR/NFR/SR) and overall.
 
 Percentages:
   * covered  -- denominator is only requirements that have a §6 row
@@ -12,10 +14,12 @@ Percentages:
                 requirement without a §6 row counts as Not implemented
 
 Weighted score: Implemented = 1.0, Partial = --partial-weight (default
-0.5), Not implemented = 0. Removed rows are excluded from denominators.
+0.5), Not implemented = 0. Removed and Unused rows are excluded from
+denominators.
 
-Exit code is non-zero if a §6 row has a missing/unknown status or a
-duplicate requirement ID.
+Exit code is non-zero if a row in either table has a missing/unknown
+status, a duplicate requirement ID, a Status that disagrees with the
+other table, or an active requirement missing from either table.
 """
 
 import argparse
@@ -25,7 +29,8 @@ import sys
 from collections import Counter
 from pathlib import Path
 
-VOCAB = ("Implemented", "Partial", "Not implemented", "Removed")
+VOCAB = ("Implemented", "Partial", "Not implemented", "Removed", "Unused")
+EXCLUDED = ("Removed", "Unused")
 CATEGORIES = ("FR", "NFR", "SR")
 
 ROW_RE = re.compile(
@@ -45,38 +50,96 @@ def active_ids(srs_text: str) -> dict[str, list[str]]:
     return out
 
 
-def sdd_section6_rows(sdd_text: str) -> tuple[dict[str, str], list[str]]:
-    """Return {req_id: status} for §6 rows and a list of problems."""
-    marker = "## 6. SRS Traceability Matrix"
-    idx = sdd_text.find(marker)
+def _parse_status_rows(
+    text: str, start_marker: str, end_marker: str | None, label: str
+) -> tuple[dict[str, str], list[str]]:
+    """Return {req_id: status} for table rows between markers, plus problems."""
+    idx = text.find(start_marker)
     if idx < 0:
-        return {}, [f"SDD Section 6 heading not found: {marker!r}"]
+        return {}, [f"{label}: heading not found: {start_marker!r}"]
+    segment = text[idx:]
+    if end_marker is not None:
+        end = segment.find(end_marker, len(start_marker))
+        if end < 0:
+            return {}, [f"{label}: end heading not found: {end_marker!r}"]
+        segment = segment[:end]
     problems: list[str] = []
     rows: dict[str, str] = {}
-    for lineno, line in enumerate(sdd_text[idx:].splitlines(), 1):
+    for lineno, line in enumerate(segment.splitlines(), 1):
         m = ROW_RE.match(line)
         if not m:
+            id_match = re.match(r"^\| (?:~~)?((?:FR|NFR|SR)-\d+)(?:~~)? \|", line)
+            if id_match:
+                problems.append(
+                    f"{id_match.group(1)}: {label} blank/malformed Status cell "
+                    f"near line {lineno}"
+                )
             continue
-        rid, status = m.group(1), m.group(2).strip()
+        rid = m.group(1)
+        status = m.group(2).strip().strip("~").strip()
         if rid in rows:
-            problems.append(f"duplicate §6 row for {rid} (near §6 line {lineno})")
+            problems.append(f"{label}: duplicate row for {rid} (near line {lineno})")
             continue
         if status not in VOCAB:
             problems.append(
-                f"{rid}: unknown/missing Status {status!r} "
-                f"(expected one of {', '.join(VOCAB)}) near §6 line {lineno}"
+                f"{rid}: {label} unknown/missing Status {m.group(2).strip()!r} "
+                f"(expected one of {', '.join(VOCAB)}) near line {lineno}"
             )
             continue
         rows[rid] = status
     return rows, problems
 
 
+def sdd_section6_rows(sdd_text: str) -> tuple[dict[str, str], list[str]]:
+    """Return {req_id: status} for §6 rows and a list of problems."""
+    return _parse_status_rows(
+        sdd_text, "## 6. SRS Traceability Matrix", None, "SDD §6"
+    )
+
+
+def srs_section2_rows(srs_text: str) -> tuple[dict[str, str], list[str]]:
+    """Return {req_id: status} for SRS §2 inventory rows and problems."""
+    return _parse_status_rows(
+        srs_text,
+        "## 2. Requirements Inventory Table",
+        "## 3. Detailed Functional Requirements",
+        "SRS §2",
+    )
+
+
+def cross_check(
+    srs2: dict[str, str],
+    sdd6: dict[str, str],
+    active: dict[str, list[str]],
+) -> list[str]:
+    """Problems where SRS §2 and SDD §6 disagree or an ID is missing."""
+    problems: list[str] = []
+    for rid in sorted(set(srs2) | set(sdd6)):
+        if rid not in srs2:
+            problems.append(f"{rid}: present in SDD §6 but missing from SRS §2")
+        elif rid not in sdd6:
+            problems.append(f"{rid}: present in SRS §2 but missing from SDD §6")
+        elif srs2[rid] != sdd6[rid]:
+            problems.append(
+                f"{rid}: Status mismatch — SRS §2 {srs2[rid]!r} != SDD §6 {sdd6[rid]!r}"
+            )
+    for category_ids in active.values():
+        for rid in category_ids:
+            if rid not in srs2:
+                problems.append(f"{rid}: active requirement missing from SRS §2")
+            if rid not in sdd6:
+                problems.append(f"{rid}: active requirement missing from SDD §6")
+    return problems
+
+
 def summarise(ids: list[str], rows: dict[str, str], weight: float) -> dict:
     """Summarise statuses for one category (or overall) into counts and percentages."""
     counts = Counter(rows.get(rid, "Not implemented") for rid in ids)
     removed = counts.get("Removed", 0)
-    denom_covered = len([r for r in ids if r in rows and rows[r] != "Removed"])
-    denom_full = len(ids) - removed
+    denom_covered = len(
+        [r for r in ids if r in rows and rows[r] not in EXCLUDED]
+    )
+    denom_full = len(ids) - removed - counts.get("Unused", 0)
     score = (
         counts.get("Implemented", 0) * 1.0
         + counts.get("Partial", 0) * weight
@@ -94,6 +157,7 @@ def summarise(ids: list[str], rows: dict[str, str], weight: float) -> dict:
         "partial": counts.get("Partial", 0),
         "not_implemented": counts.get("Not implemented", 0),
         "removed": removed,
+        "unused": counts.get("Unused", 0),
         "weighted_covered_pct": pct(score, denom_covered),
         "implemented_covered_pct": pct(counts.get("Implemented", 0), denom_covered),
         "weighted_full_pct": pct(score, denom_full),
@@ -122,13 +186,17 @@ def main() -> int:
     if not 0.0 <= args.partial_weight <= 1.0:
         ap.error("--partial-weight must be between 0 and 1")
 
+    srs_text = args.srs.read_text(encoding="utf-8")
     rows, problems = sdd_section6_rows(args.sdd.read_text(encoding="utf-8"))
+    srs2_rows, srs2_problems = srs_section2_rows(srs_text)
+    problems += srs2_problems
+    active = active_ids(srs_text)
+    if not problems:
+        problems += cross_check(srs2_rows, rows, active)
     if problems:
         for problem in problems:
             print(f"error: {problem}", file=sys.stderr)
         return 2
-
-    active = active_ids(args.srs.read_text(encoding="utf-8"))
     cats = {c: summarise(active[c], rows, args.partial_weight) for c in CATEGORIES}
     all_ids = [rid for c in CATEGORIES for rid in active[c]]
     overall = summarise(all_ids, rows, args.partial_weight)
@@ -146,20 +214,22 @@ def main() -> int:
         ))
         return 0
 
-    print("Status of Implementation (SDD §6 Status column)")
+    print("Status of Implementation (SDD §6 / SRS §2 Status columns)")
     print(f"Partial weight: {args.partial_weight} "
-          "(Implemented=1.0, Not implemented=0, Removed excluded)")
+          "(Implemented=1.0, Not implemented=0, Removed/Unused excluded)")
     print()
     hdr = (
         f"{'Category':<10} {'Active':>7} {'Covered':>8} {'Implemented':>12} "
-        f"{'Partial':>8} {'NotImpl':>8} {'Removed':>8}  {'WtdCovered%':>12} {'WtdFull%':>10}"
+        f"{'Partial':>8} {'NotImpl':>8} {'Removed':>8} {'Unused':>7}  "
+        f"{'WtdCovered%':>12} {'WtdFull%':>10}"
     )
     print(hdr)
     print("-" * len(hdr))
     for name, s in [*cats.items(), ("Overall", overall)]:
         print(
             f"{name:<10} {s['active']:>7} {s['covered']:>8} {s['implemented']:>12} "
-            f"{s['partial']:>8} {s['not_implemented']:>8} {s['removed']:>8}  "
+            f"{s['partial']:>8} {s['not_implemented']:>8} {s['removed']:>8} "
+            f"{s['unused']:>7}  "
             f"{s['weighted_covered_pct']:>11.1f}% {s['weighted_full_pct']:>9.1f}%"
         )
     print()
