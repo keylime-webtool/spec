@@ -30,129 +30,141 @@ The System transforms Keylime from a CLI-driven security tool into a visual oper
 
 ## 2. Requirements Inventory Table
 
+<!-- CHANGED: Added Status column to all Section 2 inventory tables, mirroring SDD Section 6 (the source of truth) with identical semantics; update both columns in the same change whenever a requirement's implementation state changes -->
+
+**Status semantics:** The `Status` column records implementation state and MUST be updated whenever a requirement's implementation state changes. It mirrors the `Status` column of the SDD Section 6 traceability matrix, which is the source of truth; `scripts/implementation_status.py` rejects any disagreement between the two:
+
+* `Implemented` — functional path shipped in the deployment mode(s) the requirement targets
+* `Partial` — surface exists but a core path is stub, placeholder, synthetic, or config-only
+* `Not implemented` — no functional path yet (design only)
+* `Removed` — requirement withdrawn from the SRS
+* `Unused` — identifier reserved but never assigned (excluded from denominators, like `Removed`)
+
+Status records implementation, not verification: a requirement is *verified* only via its Gherkin scenarios in this SRS and the corresponding BDD tags in `keylime-webtool-test`.
+
 ### 2.1 Functional Requirements
 
-| Req ID | Description | RFC Level | Traceability Source |
-|--------|-------------|-----------|---------------------|
-| FR-001 | Fleet overview KPI dashboard | MUST | Dashboard - Key Performance Indicators |
-| FR-002 | KPI data auto-refresh with configurable interval | MUST | Dashboard - Key Performance Indicators |
-| FR-003 | Sidebar navigation with core modules | MUST | Dashboard - Navigation Structure |
-| FR-004 | Global agent search by UUID, IP, or hostname | MUST | Dashboard - Navigation Structure |
-| FR-005 | Time range selector for data filtering | MUST | Dashboard - Navigation Structure |
-| FR-006 | Auto-refresh toggle for live updates | MUST | Dashboard - Navigation Structure |
-| FR-007 | CSV/JSON data export for compliance reporting | MUST | Dashboard - Navigation Structure |
-| FR-008 | Dark/Light mode theme preference | MAY | Dashboard - Navigation Structure |
-| FR-009 | In-app notification system with badge count | MUST | Dashboard - Navigation Structure |
-| FR-010 | Email/Slack integration for critical alerts | SHOULD | Dashboard - Navigation Structure |
-| FR-011 | Configurable alert severity thresholds | MUST | Dashboard - Key Performance Indicators |
-| FR-012 | Agent fleet list view with sortable columns | MUST | Agent Fleet - List View |
-| FR-013 | Agent list pagination | MUST | Agent Fleet - List View |
-| FR-014 | Advanced multi-criteria agent filtering | MUST | Agent Fleet - Filtering and Search |
-| FR-015 | IP address filtering with CIDR range support | MUST | Agent Fleet - Filtering and Search |
-| FR-016 | Bulk operations on selected agents | MUST | Agent Fleet - Filtering and Search |
-| FR-017 | Topology/map view for agent distribution | MAY | Agent Fleet - Map and Topology View |
-| FR-018 | Agent detail view with info cards | MUST | Agent Detail - Overview Panel |
-| FR-019 | Agent actions (Reactivate, Stop, Delete, Force Attest) | MUST | Agent Detail - Overview Panel |
-| FR-020 | Agent detail six-tab deep-dive | MUST | Agent Detail - Tabs and Sub-Views |
-| FR-021 | PCR values monitoring with diff and expected vs actual | MUST | Agent Detail - PCR Values View |
-| FR-022 | PCR change detection with acknowledge/investigate | MUST | Agent Detail - PCR Values View |
-| FR-023 | Cross-tab navigation (PCR→IMA, cert→Certificates) | SHOULD | Agent Detail - Tabs and Sub-Views (2/2) |
-| FR-024 | Attestation analytics overview (volume, failures, latency) | MUST | Attestation Analytics - Overview Dashboard |
-| FR-025 | Failure categorization by type and severity | MUST | Attestation Analytics - Failure Analysis |
-| FR-026 | Automatic failure correlation across agents | MUST | Attestation Analytics - Automatic Correlation |
-| FR-027 | Root cause suggestion and recommended actions (distinct from FR-026 grouping) | MUST | Attestation Analytics - Actionable Insights |
-| FR-028 | One-click policy rollback from incident view | SHOULD | Attestation Analytics - Actionable Insights |
-| FR-029 | Push mode (v3 API) attestation analytics | MUST | Attestation Analytics - Push Mode |
-| FR-030 | Verification pipeline stage visualization | MUST | Verification Pipeline - Flow Visualization |
-| FR-031 | Per-stage verification timing and metrics | MUST | Verification Pipeline - Stage Metrics |
-| FR-032 | IMA quote progress tracking with gap detection | MUST | Verification Pipeline - Quote Progress Tracking |
-| FR-033 | Unified policy list view (IMA & MB) with kind discriminator | MUST | Policy Management - IMA Policies |
-| FR-034 | Policy CRUD with inline editor and syntax highlighting | MUST | Policy Management - Policy Editor |
-| FR-035 | Policy versioning with change history and rollback | MUST | Policy Management - Policy Editor |
-| FR-036 | Measured boot policy management | MUST | Policy Management - Policy Editor |
-| FR-037 | Policy assignment matrix | MUST | Policy Management - Policy Editor |
-| FR-038 | Pre-update policy impact analysis | MUST | Policy Management - Impact Analysis |
+| Req ID | Description | RFC Level | Traceability Source | Status |
+|--------|-------------|-----------|---------------------|----------|
+| FR-001 | Fleet overview KPI dashboard | MUST | Dashboard - Key Performance Indicators | Implemented |
+| FR-002 | KPI data auto-refresh with configurable interval | MUST | Dashboard - Key Performance Indicators | Partial |
+| FR-003 | Sidebar navigation with core modules | MUST | Dashboard - Navigation Structure | Implemented |
+| FR-004 | Global agent search by UUID, IP, or hostname | MUST | Dashboard - Navigation Structure | Implemented |
+| FR-005 | Time range selector for data filtering | MUST | Dashboard - Navigation Structure | Implemented |
+| FR-006 | Auto-refresh toggle for live updates | MUST | Dashboard - Navigation Structure | Implemented |
+| FR-007 | CSV/JSON data export for compliance reporting | MUST | Dashboard - Navigation Structure | Partial |
+| FR-008 | Dark/Light mode theme preference | MAY | Dashboard - Navigation Structure | Implemented |
+| FR-009 | In-app notification system with badge count | MUST | Dashboard - Navigation Structure | Implemented |
+| FR-010 | Email/Slack integration for critical alerts | SHOULD | Dashboard - Navigation Structure | Partial |
+| FR-011 | Configurable alert severity thresholds | MUST | Dashboard - Key Performance Indicators | Partial |
+| FR-012 | Agent fleet list view with sortable columns | MUST | Agent Fleet - List View | Implemented |
+| FR-013 | Agent list pagination | MUST | Agent Fleet - List View | Implemented |
+| FR-014 | Advanced multi-criteria agent filtering | MUST | Agent Fleet - Filtering and Search | Implemented |
+| FR-015 | IP address filtering with CIDR range support | MUST | Agent Fleet - Filtering and Search | Partial |
+| FR-016 | Bulk operations on selected agents | MUST | Agent Fleet - Filtering and Search | Implemented |
+| FR-017 | Topology/map view for agent distribution | MAY | Agent Fleet - Map and Topology View | Not implemented |
+| FR-018 | Agent detail view with info cards | MUST | Agent Detail - Overview Panel | Implemented |
+| FR-019 | Agent actions (Reactivate, Stop, Delete, Force Attest) | MUST | Agent Detail - Overview Panel | Implemented |
+| FR-020 | Agent detail six-tab deep-dive | MUST | Agent Detail - Tabs and Sub-Views | Implemented |
+| FR-021 | PCR values monitoring with diff and expected vs actual | MUST | Agent Detail - PCR Values View | Implemented |
+| FR-022 | PCR change detection with acknowledge/investigate | MUST | Agent Detail - PCR Values View | Not implemented |
+| FR-023 | Cross-tab navigation (PCR→IMA, cert→Certificates) | SHOULD | Agent Detail - Tabs and Sub-Views (2/2) | Partial |
+| FR-024 | Attestation analytics overview (volume, failures, latency) | MUST | Attestation Analytics - Overview Dashboard | Implemented |
+| FR-025 | Failure categorization by type and severity | MUST | Attestation Analytics - Failure Analysis | Implemented |
+| FR-026 | Automatic failure correlation across agents | MUST | Attestation Analytics - Automatic Correlation | Partial |
+| FR-027 | Root cause suggestion and recommended actions (distinct from FR-026 grouping) | MUST | Attestation Analytics - Actionable Insights | Partial |
+| FR-028 | One-click policy rollback from incident view | SHOULD | Attestation Analytics - Actionable Insights | Partial |
+| FR-029 | Push mode (v3 API) attestation analytics | MUST | Attestation Analytics - Push Mode | Implemented |
+| FR-030 | Verification pipeline stage visualization | MUST | Verification Pipeline - Flow Visualization | Partial |
+| FR-031 | Per-stage verification timing and metrics | MUST | Verification Pipeline - Stage Metrics | Partial |
+| FR-032 | IMA quote progress tracking with gap detection | MUST | Verification Pipeline - Quote Progress Tracking | Not implemented |
+| FR-033 | Unified policy list view (IMA & MB) with kind discriminator | MUST | Policy Management - IMA Policies | Implemented |
+| FR-034 | Policy CRUD with inline editor and syntax highlighting | MUST | Policy Management - Policy Editor | Implemented |
+| FR-035 | Policy versioning with change history and rollback | MUST | Policy Management - Policy Editor | Implemented |
+| FR-036 | Measured boot policy management | MUST | Policy Management - Policy Editor | Partial |
+| FR-037 | Policy assignment matrix | MUST | Policy Management - Policy Editor | Implemented |
+| FR-038 | Pre-update policy impact analysis | MUST | Policy Management - Impact Analysis | Implemented |
 <!-- CHANGED: FR-039 removed — Admin authorization alone is sufficient for policy changes; two-person rule dropped -->
-| ~~FR-039~~ | ~~Two-person rule for policy changes~~ | ~~MUST~~ | ~~Removed — Admin permissions suffice without a second approval~~ |
-| FR-040 | *(Unused)* | — | — |
-| FR-041 | Change management integration (ServiceNow, Jira) | MAY | Policy Management - Change Management Integration |
-| FR-042 | Security audit event log with filtering | MUST | Security Audit - Event Log Dashboard |
-| FR-043 | Authorization tracking by action and identity type | MUST | Security Audit - Authorization Tracking |
-| FR-044 | Identity verification event monitoring | MUST | Security Audit - Identity Verification Events |
-| FR-045 | Anomaly detection on authorization patterns | SHOULD | Security Audit - Authorization Tracking |
-| FR-046 | Revocation notification channel monitoring | MUST | Revocation - Notification Channels |
-| FR-047 | Alert management dashboard with lifecycle workflow | MUST | Revocation - Alert Workflow |
-| FR-048 | Alert auto-escalation after SLA timeout | SHOULD | Revocation - Alert Workflow |
-| FR-049 | Alert auto-resolve on successful re-attestation | MUST | Revocation - Alert Workflow |
-| FR-050 | Unified certificate view (EK, AK, mTLS) | MUST | Certificate Management - Overview |
-| FR-051 | Certificate expiry dashboard with tiered warnings | MUST | Certificate Management - Expiry Dashboard |
-| FR-052 | Certificate detail inspection (EK, AK, mTLS) and chain visualization | MUST | Certificate Management - Operations |
-| ~~FR-053~~ | ~~Automated certificate renewal workflow~~ | ~~SHOULD~~ | ~~Removed — no Keylime API for renewal~~ |
-| FR-054 | Pull mode attestation monitoring | MUST | Attestation Modes - Pull Mode Monitoring |
-| FR-055 | Push mode attestation monitoring | MUST | Attestation Modes - Push Mode Monitoring |
-| FR-056 | Mixed mode unified views | MUST | Attestation Modes - Comparative View |
-| FR-057 | Backend connectivity status dashboard | MUST | Integration Status - Backend Connectivity |
-| FR-058 | Durable attestation backend monitoring | MUST | Integration Status - Durable Attestation |
-| FR-059 | Compliance framework mapping reports | MUST | Compliance - Framework Mapping |
-| FR-060 | One-click compliance report export (PDF/CSV) | MUST | Compliance - Framework Mapping |
-| FR-061 | Tamper-evident hash-chained audit logging | MUST | Compliance - Tamper-Evident Audit Logging |
-| FR-062 | Incident response ticketing integration | SHOULD | Incident Response - Integration |
-| FR-063 | SIEM integration (Syslog, Splunk HEC, ECS, Prometheus, OpenTelemetry) | MUST | Incident Response - Integration |
-| FR-064 | Verifier reachability, latency, and capacity monitoring | MUST | System Performance - Verifier Metrics |
-| FR-065 | Database connection pool monitoring (dashboard backend) | MUST | System Performance - Verifier Metrics |
-| FR-066 | API response time tracking | MUST | System Performance - Verifier Metrics |
-| FR-067 | Live configuration view with drift detection | MUST | System Performance - Configuration Monitoring |
-| FR-068 | Capacity planning projections | SHOULD | System Performance - Key Metrics |
-| FR-069 | Agent state machine visualization (pull + push) | MUST | Keylime - Agent State Machine / Push Mode |
-| FR-070 | API version distribution visualization | MUST | Integration Status - Backend Connectivity |
-| FR-071 | AI Assistant with Keylime MCP integration | SHOULD | AI Assistant - Conversational Interface |
-| FR-072 | Runtime Keylime connection URL configuration | MUST | Settings - Keylime Connection |
-| FR-073 | mTLS certificate configuration UI | MUST | Settings - Certificate Configuration |
-| FR-074 | Mock/Production environment toggle | MUST | Settings - Environment Switching |
-| FR-075 | TOML config file persistence for backend settings | MUST | Settings - Configuration Persistence |
-| FR-076 | Sidebar visibility toggle (hamburger button) | MUST | Dashboard - Navigation Structure |
-| FR-077 | Webtool backend health check with polling | MUST | Integration Status - Backend Connectivity |
-| FR-078 | Timezone selection with auto-detect | SHOULD | Settings - Visualization |
-| FR-079 | Date format selection for timestamp rendering | MUST | Settings - Visualization |
-| FR-080 | Time format selection (12h/24h) for timestamp rendering | MUST | Settings - Visualization |
-| FR-081 | Sidebar alert indicator for integration service outages | MUST | Dashboard - Navigation Structure |
-| FR-082 | Agent ID hyperlinks in failure categorization list | MUST | Attestation Analytics - Failure Categorization |
-| FR-083 | Copy-to-clipboard button in Raw Data source selector toolbar | MUST | Agent Detail - Raw Data |
-| FR-084 | Fleet Overview KPI card drill-down navigation | SHOULD | Dashboard - Key Performance Indicators |
-| FR-085 | Alert Center distribution pie charts (by severity, type, state) | MUST | Revocation - Alert Workflow |
-| FR-086 | Integrations topology view with SSH connect (Production mode only) | SHOULD | Integration Status - Backend Connectivity |
-| FR-087 | Background attestation observation recording independent of frontend | MUST | Attestation Analytics - Overview Dashboard |
-| FR-088 | Cockpit plugin manifest and sidebar registration | MUST | Cockpit Plugin - Deployment Model |
-| FR-089 | REST communication via cockpit.http() bridge proxy | MUST | Cockpit Plugin - Communication |
-| FR-090 | Real-time WebSocket via websocket-stream1 raw channel | MUST | Cockpit Plugin - Communication |
-| FR-091 | mTLS certificate configuration via cockpit-bridge tls options | MUST | Cockpit Plugin - Security |
-| FR-092 | PAM-based authentication for Cockpit deployments | MUST | Cockpit Plugin - Authentication |
-| FR-093 | RPM packaging and /usr/share/cockpit/ installation | MUST | Cockpit Plugin - Packaging |
-| FR-094 | Conditional plugin visibility via manifest conditions | SHOULD | Cockpit Plugin - Deployment Model |
-| FR-095 | Registrar reachability, latency, and registration monitoring | MUST | System Performance - Registrar Metrics |
-| FR-096 | Revocation notification ingestion, persistence, and history | MUST | Revocation - Notification Channels |
-| FR-097 | Verifier webhook notification receiver endpoint | SHOULD | Revocation - Notification Channels |
-| FR-098 | Keylime severity and event mapping into dashboard alerts | MUST | Revocation - Alert Workflow |
-| FR-099 | Agent detail last failure event context (severity_level, last_event_id) | MUST | Agent Detail - Overview Panel |
-| FR-100 | Real-time notification delivery via WebSocket notifications channel with toast | MUST | Dashboard - Navigation Structure |
-| FR-101 | Externally deleted agent detection via reconciliation | SHOULD | Revocation - Alert Workflow |
-| FR-102 | Direct Mode activation via environment segmented control (Mock/Production/Direct), production-only | MUST | Settings - Environment Switching |
-| FR-103 | Direct Mode browser-side connection persistence and backend surface suppression | MUST | Settings - Configuration Persistence |
-| FR-104 | Direct Mode fleet and agent reads directly from Verifier/Registrar APIs via polling | MUST | Agent Fleet - List View |
-| FR-105 | Direct Mode agent management operations against Verifier/Registrar (add, reactivate, delete) | MUST | Agent Detail - Overview Panel |
-| FR-106 | Direct Mode capability gating with persistent mode indicator | MUST | Dashboard - Navigation Structure |
-| FR-107 | Direct Mode mTLS client certificate handling without proxy (browser/OS keystore) | MUST | Security - mTLS |
-| FR-108 | Direct Mode Verifier/Registrar reachability, error handling, and stale-data marking | MUST | Integration Status - Backend Connectivity |
-| FR-109 | Chained delete: optional Registrar registration removal offered in the delete confirmation dialog | MUST | Agent Detail - Overview Panel |
-| FR-110 | Attestation Analytics KPI result filtering via clickable Failed and Timed Out cards | MUST | Attestation Analytics - Overview Dashboard |
-| FR-111 | Paginated failure categorization list with entries-per-page selector on the Attestations view | MUST | Attestation Analytics - Failure Analysis |
-| FR-112 | Server-side pagination on the failure list API (page and page size parameters) | MUST | Attestation Analytics - Failure Analysis |
-| FR-113 | "Show All" reset control clearing the Attestation Analytics result filter | MUST | Attestation Analytics - Overview Dashboard |
-| FR-114 | Unified paginated Failures list on the Attestation Analytics view replacing the failure categorization and stored-records lists | MUST | Attestation Analytics - Failure Analysis |
-| FR-115 | Unified alert generation and deduplication across polling, notifications, thresholds, and domain conditions | MUST | Revocation - Alert Workflow |
-| FR-116 | Admin-configurable backend environment settings surface | MUST | Settings - Configuration Persistence |
-| FR-117 | Paginated Alert Center list with entries-per-page selector | MUST | Revocation - Alert Workflow |
-| FR-118 | Server-side pagination on the alert list API (page and page size parameters) | MUST | Revocation - Alert Workflow |
+| ~~FR-039~~ | ~~Two-person rule for policy changes~~ | ~~MUST~~ | ~~Removed — Admin permissions suffice without a second approval~~ | Removed |
+| FR-040 | *(Unused)* | — | — | Unused |
+| FR-041 | Change management integration (ServiceNow, Jira) | MAY | Policy Management - Change Management Integration | Not implemented |
+| FR-042 | Security audit event log with filtering | MUST | Security Audit - Event Log Dashboard | Implemented |
+| FR-043 | Authorization tracking by action and identity type | MUST | Security Audit - Authorization Tracking | Partial |
+| FR-044 | Identity verification event monitoring | MUST | Security Audit - Identity Verification Events | Not implemented |
+| FR-045 | Anomaly detection on authorization patterns | SHOULD | Security Audit - Authorization Tracking | Not implemented |
+| FR-046 | Revocation notification channel monitoring | MUST | Revocation - Notification Channels | Partial |
+| FR-047 | Alert management dashboard with lifecycle workflow | MUST | Revocation - Alert Workflow | Implemented |
+| FR-048 | Alert auto-escalation after SLA timeout | SHOULD | Revocation - Alert Workflow | Implemented |
+| FR-049 | Alert auto-resolve on successful re-attestation | MUST | Revocation - Alert Workflow | Partial |
+| FR-050 | Unified certificate view (EK, AK, mTLS) | MUST | Certificate Management - Overview | Implemented |
+| FR-051 | Certificate expiry dashboard with tiered warnings | MUST | Certificate Management - Expiry Dashboard | Implemented |
+| FR-052 | Certificate detail inspection (EK, AK, mTLS) and chain visualization | MUST | Certificate Management - Operations | Partial |
+| ~~FR-053~~ | ~~Automated certificate renewal workflow~~ | ~~SHOULD~~ | ~~Removed — no Keylime API for renewal~~ | Removed |
+| FR-054 | Pull mode attestation monitoring | MUST | Attestation Modes - Pull Mode Monitoring | Implemented |
+| FR-055 | Push mode attestation monitoring | MUST | Attestation Modes - Push Mode Monitoring | Implemented |
+| FR-056 | Mixed mode unified views | MUST | Attestation Modes - Comparative View | Partial |
+| FR-057 | Backend connectivity status dashboard | MUST | Integration Status - Backend Connectivity | Implemented |
+| FR-058 | Durable attestation backend monitoring | MUST | Integration Status - Durable Attestation | Partial |
+| FR-059 | Compliance framework mapping reports | MUST | Compliance - Framework Mapping | Implemented |
+| FR-060 | One-click compliance report export (PDF/CSV) | MUST | Compliance - Framework Mapping | Partial |
+| FR-061 | Tamper-evident hash-chained audit logging | MUST | Compliance - Tamper-Evident Audit Logging | Partial |
+| FR-062 | Incident response ticketing integration | SHOULD | Incident Response - Integration | Not implemented |
+| FR-063 | SIEM integration (Syslog, Splunk HEC, ECS, Prometheus, OpenTelemetry) | MUST | Incident Response - Integration | Partial |
+| FR-064 | Verifier reachability, latency, and capacity monitoring | MUST | System Performance - Verifier Metrics | Implemented |
+| FR-065 | Database connection pool monitoring (dashboard backend) | MUST | System Performance - Verifier Metrics | Partial |
+| FR-066 | API response time tracking | MUST | System Performance - Verifier Metrics | Partial |
+| FR-067 | Live configuration view with drift detection | MUST | System Performance - Configuration Monitoring | Partial |
+| FR-068 | Capacity planning projections | SHOULD | System Performance - Key Metrics | Partial |
+| FR-069 | Agent state machine visualization (pull + push) | MUST | Keylime - Agent State Machine / Push Mode | Implemented |
+| FR-070 | API version distribution visualization | MUST | Integration Status - Backend Connectivity | Not implemented |
+| FR-071 | AI Assistant with Keylime MCP integration | SHOULD | AI Assistant - Conversational Interface | Not implemented |
+| FR-072 | Runtime Keylime connection URL configuration | MUST | Settings - Keylime Connection | Implemented |
+| FR-073 | mTLS certificate configuration UI | MUST | Settings - Certificate Configuration | Implemented |
+| FR-074 | Mock/Production environment toggle | MUST | Settings - Environment Switching | Implemented |
+| FR-075 | TOML config file persistence for backend settings | MUST | Settings - Configuration Persistence | Implemented |
+| FR-076 | Sidebar visibility toggle (hamburger button) | MUST | Dashboard - Navigation Structure | Implemented |
+| FR-077 | Webtool backend health check with polling | MUST | Integration Status - Backend Connectivity | Implemented |
+| FR-078 | Timezone selection with auto-detect | SHOULD | Settings - Visualization | Implemented |
+| FR-079 | Date format selection for timestamp rendering | MUST | Settings - Visualization | Implemented |
+| FR-080 | Time format selection (12h/24h) for timestamp rendering | MUST | Settings - Visualization | Implemented |
+| FR-081 | Sidebar alert indicator for integration service outages | MUST | Dashboard - Navigation Structure | Implemented |
+| FR-082 | Agent ID hyperlinks in failure categorization list | MUST | Attestation Analytics - Failure Categorization | Implemented |
+| FR-083 | Copy-to-clipboard button in Raw Data source selector toolbar | MUST | Agent Detail - Raw Data | Implemented |
+| FR-084 | Fleet Overview KPI card drill-down navigation | SHOULD | Dashboard - Key Performance Indicators | Implemented |
+| FR-085 | Alert Center distribution pie charts (by severity, type, state) | MUST | Revocation - Alert Workflow | Implemented |
+| FR-086 | Integrations topology view with SSH connect (Production mode only) | SHOULD | Integration Status - Backend Connectivity | Implemented |
+| FR-087 | Background attestation observation recording independent of frontend | MUST | Attestation Analytics - Overview Dashboard | Implemented |
+| FR-088 | Cockpit plugin manifest and sidebar registration | MUST | Cockpit Plugin - Deployment Model | Implemented |
+| FR-089 | REST communication via cockpit.http() bridge proxy | MUST | Cockpit Plugin - Communication | Implemented |
+| FR-090 | Real-time WebSocket via websocket-stream1 raw channel | MUST | Cockpit Plugin - Communication | Implemented |
+| FR-091 | mTLS certificate configuration via cockpit-bridge tls options | MUST | Cockpit Plugin - Security | Partial |
+| FR-092 | PAM-based authentication for Cockpit deployments | MUST | Cockpit Plugin - Authentication | Implemented |
+| FR-093 | RPM packaging and /usr/share/cockpit/ installation | MUST | Cockpit Plugin - Packaging | Implemented |
+| FR-094 | Conditional plugin visibility via manifest conditions | SHOULD | Cockpit Plugin - Deployment Model | Implemented |
+| FR-095 | Registrar reachability, latency, and registration monitoring | MUST | System Performance - Registrar Metrics | Partial |
+| FR-096 | Revocation notification ingestion, persistence, and history | MUST | Revocation - Notification Channels | Implemented |
+| FR-097 | Verifier webhook notification receiver endpoint | SHOULD | Revocation - Notification Channels | Implemented |
+| FR-098 | Keylime severity and event mapping into dashboard alerts | MUST | Revocation - Alert Workflow | Implemented |
+| FR-099 | Agent detail last failure event context (severity_level, last_event_id) | MUST | Agent Detail - Overview Panel | Implemented |
+| FR-100 | Real-time notification delivery via WebSocket notifications channel with toast | MUST | Dashboard - Navigation Structure | Implemented |
+| FR-101 | Externally deleted agent detection via reconciliation | SHOULD | Revocation - Alert Workflow | Implemented |
+| FR-102 | Direct Mode activation via environment segmented control (Mock/Production/Direct), production-only | MUST | Settings - Environment Switching | Implemented |
+| FR-103 | Direct Mode browser-side connection persistence and backend surface suppression | MUST | Settings - Configuration Persistence | Implemented |
+| FR-104 | Direct Mode fleet and agent reads directly from Verifier/Registrar APIs via polling | MUST | Agent Fleet - List View | Implemented |
+| FR-105 | Direct Mode agent management operations against Verifier/Registrar (add, reactivate, delete) | MUST | Agent Detail - Overview Panel | Implemented |
+| FR-106 | Direct Mode capability gating with persistent mode indicator | MUST | Dashboard - Navigation Structure | Implemented |
+| FR-107 | Direct Mode mTLS client certificate handling without proxy (browser/OS keystore) | MUST | Security - mTLS | Implemented |
+| FR-108 | Direct Mode Verifier/Registrar reachability, error handling, and stale-data marking | MUST | Integration Status - Backend Connectivity | Implemented |
+| FR-109 | Chained delete: optional Registrar registration removal offered in the delete confirmation dialog | MUST | Agent Detail - Overview Panel | Implemented |
+| FR-110 | Attestation Analytics KPI result filtering via clickable Failed and Timed Out cards | MUST | Attestation Analytics - Overview Dashboard | Implemented |
+| FR-111 | Paginated failure categorization list with entries-per-page selector on the Attestations view | MUST | Attestation Analytics - Failure Analysis | Implemented |
+| FR-112 | Server-side pagination on the failure list API (page and page size parameters) | MUST | Attestation Analytics - Failure Analysis | Implemented |
+| FR-113 | "Show All" reset control clearing the Attestation Analytics result filter | MUST | Attestation Analytics - Overview Dashboard | Implemented |
+| FR-114 | Unified paginated Failures list on the Attestation Analytics view replacing the failure categorization and stored-records lists | MUST | Attestation Analytics - Failure Analysis | Implemented |
+| FR-115 | Unified alert generation and deduplication across polling, notifications, thresholds, and domain conditions | MUST | Revocation - Alert Workflow | Partial |
+| FR-116 | Admin-configurable backend environment settings surface | MUST | Settings - Configuration Persistence | Not implemented |
+| FR-117 | Paginated Alert Center list with entries-per-page selector | MUST | Revocation - Alert Workflow | Not implemented |
+| FR-118 | Server-side pagination on the alert list API (page and page size parameters) | MUST | Revocation - Alert Workflow | Not implemented |
 
 <!-- CHANGED: Added FR-117 and FR-118 for paginating the alert list on the Alert Center view — the frontend renders the list in pages with an entries-per-page selector and the backend alert list endpoint accepts page and page size parameters, mirroring the Attestation Analytics pagination scheme (FR-111, FR-112), so Alert Center page load time no longer scales with the total alert count -->
 
@@ -174,79 +186,79 @@ The System transforms Keylime from a CLI-driven security tool into a visual oper
 
 ### 2.2 Non-Functional Requirements
 
-| Req ID | Description | RFC Level | Traceability Source |
-|--------|-------------|-----------|---------------------|
-| NFR-001 | KPI data refresh within 30 seconds | MUST | Dashboard - Key Performance Indicators |
-| NFR-002 | Support Keylime API v2 and v3 simultaneously | MUST | Keylime - Data Model Overview |
-| NFR-003 | API-first, non-invasive architecture (zero Keylime modifications) | MUST | Technical Architecture - System Design |
-| NFR-004 | SPA frontend with client-side routing (<3s initial load on 10 Mbps) | MUST | Technical Architecture - Data Flow |
-| NFR-005 | Async backend supporting 10K concurrent WebSocket connections (<100ms p99) | MUST | Technical Architecture - Why Rust |
-| NFR-006 | Event-driven ingestion as primary data path | MUST | Technical Architecture - Event-Driven Ingestion |
-| NFR-007 | Polling fallback with adaptive backpressure | MUST | Technical Architecture - Event-Driven Ingestion |
-| NFR-008 | Scale to 100K+ agents under event-driven mode | SHOULD | Scalability - Ingestion Model Comparison |
-| NFR-009 | Scale to ~1,000 agents under polling fallback | MUST | Scalability - Ingestion Model Comparison |
-| NFR-010 | Active/Passive HA with <30s RTO and 0 RPO | MUST | High Availability - Architecture |
-| NFR-011 | Active/Active HA for 5K+ agents | SHOULD | High Availability - Architecture |
-| NFR-012 | Air-gapped deployment with no external dependencies | MUST | Deployment - Offline & Air-Gapped |
-| NFR-013 | Self-contained packaging (no CDN, single binary) | MUST | Deployment - Offline & Air-Gapped |
-| NFR-014 | WCAG 2.1 Level AA accessibility compliance | MUST | Deployment - Offline & Air-Gapped |
-| NFR-015 | Container (OCI), Kubernetes (Helm), RPM, systemd deployment options | MUST | Technical Architecture - Deployment |
-| NFR-016 | Graceful degradation when components are unavailable | MUST | High Availability - Architecture |
-| NFR-017 | Circuit breaker on Verifier API latency | MUST | Technical Architecture - Event-Driven Ingestion |
-| NFR-018 | Per-user and global request rate limiting | MUST | Technical Architecture - IMA Log & Data Decoupling |
-| NFR-019 | Cache TTLs: agent list 10s, detail 30s, policies 60s, certs 300s | MUST | Scalability - Cache Invalidation |
-| NFR-020 | Periodic reconciliation sweep every 5 minutes | MUST | Technical Architecture - Event-Driven Ingestion |
-| NFR-021 | WebSocket real-time updates for UI | MUST | Technical Architecture - Data Flow |
-| NFR-022 | Signed update packages with SBOM for offline updates | MUST | Deployment - Offline & Air-Gapped |
-| NFR-023 | Maximum 5 parallel concurrent log fetches to Verifier | MUST | Technical Architecture - IMA Log & Data Decoupling |
-| NFR-024 | AI Assistant query performance and rate limiting | SHOULD | AI Assistant - Conversational Interface |
-| NFR-025 | Zero-configuration development setup with storage backend portability | MUST | Technical Architecture - Repository Abstraction |
-| NFR-026 | PatternFly 6 visual consistency with Cockpit core pages | MUST | Cockpit Plugin - UI Consistency |
-| NFR-027 | iframe isolation with no cross-plugin shared state | MUST | Cockpit Plugin - Isolation |
-| NFR-028 | cockpit-bridge as mandatory proxy for all backend communication | MUST | Cockpit Plugin - Communication Architecture |
-| NFR-029 | Notification processing and delivery latency | MUST | Technical Architecture - Event-Driven Ingestion |
-| NFR-030 | Direct Mode same-origin deployment topology; CORS-free operation; polling within NFR-009 scale | MUST | Deployment - Offline & Air-Gapped |
+| Req ID | Description | RFC Level | Traceability Source | Status |
+|--------|-------------|-----------|---------------------|----------|
+| NFR-001 | KPI data refresh within 30 seconds | MUST | Dashboard - Key Performance Indicators | Implemented |
+| NFR-002 | Support Keylime API v2 and v3 simultaneously | MUST | Keylime - Data Model Overview | Implemented |
+| NFR-003 | API-first, non-invasive architecture (zero Keylime modifications) | MUST | Technical Architecture - System Design | Implemented |
+| NFR-004 | SPA frontend with client-side routing (<3s initial load on 10 Mbps) | MUST | Technical Architecture - Data Flow | Implemented |
+| NFR-005 | Async backend supporting 10K concurrent WebSocket connections (<100ms p99) | MUST | Technical Architecture - Why Rust | Partial |
+| NFR-006 | Event-driven ingestion as primary data path | MUST | Technical Architecture - Event-Driven Ingestion | Partial |
+| NFR-007 | Polling fallback with adaptive backpressure | MUST | Technical Architecture - Event-Driven Ingestion | Partial |
+| NFR-008 | Scale to 100K+ agents under event-driven mode | SHOULD | Scalability - Ingestion Model Comparison | Partial |
+| NFR-009 | Scale to ~1,000 agents under polling fallback | MUST | Scalability - Ingestion Model Comparison | Partial |
+| NFR-010 | Active/Passive HA with <30s RTO and 0 RPO | MUST | High Availability - Architecture | Not implemented |
+| NFR-011 | Active/Active HA for 5K+ agents | SHOULD | High Availability - Architecture | Not implemented |
+| NFR-012 | Air-gapped deployment with no external dependencies | MUST | Deployment - Offline & Air-Gapped | Partial |
+| NFR-013 | Self-contained packaging (no CDN, single binary) | MUST | Deployment - Offline & Air-Gapped | Partial |
+| NFR-014 | WCAG 2.1 Level AA accessibility compliance | MUST | Deployment - Offline & Air-Gapped | Partial |
+| NFR-015 | Container (OCI), Kubernetes (Helm), RPM, systemd deployment options | MUST | Technical Architecture - Deployment | Partial |
+| NFR-016 | Graceful degradation when components are unavailable | MUST | High Availability - Architecture | Implemented |
+| NFR-017 | Circuit breaker on Verifier API latency | MUST | Technical Architecture - Event-Driven Ingestion | Implemented |
+| NFR-018 | Per-user and global request rate limiting | MUST | Technical Architecture - IMA Log & Data Decoupling | Not implemented |
+| NFR-019 | Cache TTLs: agent list 10s, detail 30s, policies 60s, certs 300s | MUST | Scalability - Cache Invalidation | Implemented |
+| NFR-020 | Periodic reconciliation sweep every 5 minutes | MUST | Technical Architecture - Event-Driven Ingestion | Implemented |
+| NFR-021 | WebSocket real-time updates for UI | MUST | Technical Architecture - Data Flow | Partial |
+| NFR-022 | Signed update packages with SBOM for offline updates | MUST | Deployment - Offline & Air-Gapped | Not implemented |
+| NFR-023 | Maximum 5 parallel concurrent log fetches to Verifier | MUST | Technical Architecture - IMA Log & Data Decoupling | Implemented |
+| NFR-024 | AI Assistant query performance and rate limiting | SHOULD | AI Assistant - Conversational Interface | Not implemented |
+| NFR-025 | Zero-configuration development setup with storage backend portability | MUST | Technical Architecture - Repository Abstraction | Partial |
+| NFR-026 | PatternFly 6 visual consistency with Cockpit core pages | MUST | Cockpit Plugin - UI Consistency | Implemented |
+| NFR-027 | iframe isolation with no cross-plugin shared state | MUST | Cockpit Plugin - Isolation | Implemented |
+| NFR-028 | cockpit-bridge as mandatory proxy for all backend communication | MUST | Cockpit Plugin - Communication Architecture | Implemented |
+| NFR-029 | Notification processing and delivery latency | MUST | Technical Architecture - Event-Driven Ingestion | Implemented |
+| NFR-030 | Direct Mode same-origin deployment topology; CORS-free operation; polling within NFR-009 scale | MUST | Deployment - Offline & Air-Gapped | Implemented |
 
 <!-- CHANGED: Added NFR-030 for Direct Mode deployment topology and browser origin constraints -->
 
 ### 2.3 Security Requirements
 
-| Req ID | Description | RFC Level | Traceability Source |
-|--------|-------------|-----------|---------------------|
-| SR-001 | OIDC/SAML authentication for privileged operations; config-gated anonymous Viewer | MUST | Dashboard Authentication - User Identity |
-| SR-002 | MFA mandatory for Admin role | MUST | Dashboard Authentication - User Identity |
-| SR-003 | Three-tier RBAC (Viewer, Operator, Admin) | MUST | Dashboard RBAC - Role Definitions |
-| SR-004 | mTLS for all Keylime API communication | MUST | Threat Model - Trust Boundaries |
-| SR-005 | mTLS private key MUST NEVER be stored on disk in cleartext | MUST | Secret Management - Credential Lifecycle |
-| SR-006 | HSM or Vault-backed private key storage | MUST | Secret Management - Credential Lifecycle |
-| SR-007 | TLS encryption on all network connections (no cleartext paths) | MUST | Transport Security - Encrypted Data Paths |
-| SR-008 | Browser→API: TLS 1.3 minimum | MUST | Transport Security - Encrypted Data Paths |
-| SR-009 | API→Keylime: TLS 1.2+ minimum | MUST | Transport Security - Encrypted Data Paths |
-| SR-010 | Short-lived JWT session tokens (15 min) with refresh rotation | MUST | Dashboard Authentication - User Identity |
-| SR-011 | Server-side session revocation | MUST | Dashboard Authentication - User Identity |
-| SR-012 | CSP headers and input sanitization (XSS/injection prevention) | MUST | Threat Model - Threat Catalog |
-| SR-013 | Never cache or store raw TPM quotes, IMA logs, boot logs | MUST | Threat Model - Data Classification |
-| SR-014 | Never display or cache raw PoP tokens | MUST | Attestation Modes - Comparative View |
-| SR-015 | Tamper-evident hash-chained audit log with RFC 3161 anchoring | MUST | Compliance - Tamper-Evident Audit Logging |
-| SR-016 | SSRF protection on webhook URLs (allowlist, block RFC 1918) | MUST | Revocation - Alert Workflow |
+| Req ID | Description | RFC Level | Traceability Source | Status |
+|--------|-------------|-----------|---------------------|----------|
+| SR-001 | OIDC/SAML authentication for privileged operations; config-gated anonymous Viewer | MUST | Dashboard Authentication - User Identity | Implemented |
+| SR-002 | MFA mandatory for Admin role | MUST | Dashboard Authentication - User Identity | Partial |
+| SR-003 | Three-tier RBAC (Viewer, Operator, Admin) | MUST | Dashboard RBAC - Role Definitions | Implemented |
+| SR-004 | mTLS for all Keylime API communication | MUST | Threat Model - Trust Boundaries | Implemented |
+| SR-005 | mTLS private key MUST NEVER be stored on disk in cleartext | MUST | Secret Management - Credential Lifecycle | Partial |
+| SR-006 | HSM or Vault-backed private key storage | MUST | Secret Management - Credential Lifecycle | Not implemented |
+| SR-007 | TLS encryption on all network connections (no cleartext paths) | MUST | Transport Security - Encrypted Data Paths | Partial |
+| SR-008 | Browser→API: TLS 1.3 minimum | MUST | Transport Security - Encrypted Data Paths | Implemented |
+| SR-009 | API→Keylime: TLS 1.2+ minimum | MUST | Transport Security - Encrypted Data Paths | Partial |
+| SR-010 | Short-lived JWT session tokens (15 min) with refresh rotation | MUST | Dashboard Authentication - User Identity | Implemented |
+| SR-011 | Server-side session revocation | MUST | Dashboard Authentication - User Identity | Implemented |
+| SR-012 | CSP headers and input sanitization (XSS/injection prevention) | MUST | Threat Model - Threat Catalog | Partial |
+| SR-013 | Never cache or store raw TPM quotes, IMA logs, boot logs | MUST | Threat Model - Data Classification | Implemented |
+| SR-014 | Never display or cache raw PoP tokens | MUST | Attestation Modes - Comparative View | Implemented |
+| SR-015 | Tamper-evident hash-chained audit log with RFC 3161 anchoring | MUST | Compliance - Tamper-Evident Audit Logging | Partial |
+| SR-016 | SSRF protection on webhook URLs (allowlist, block RFC 1918) | MUST | Revocation - Alert Workflow | Not implemented |
 <!-- CHANGED: SR-017 and SR-018 removed — Admin authorization alone is sufficient for policy changes; two-person rule dropped -->
-| ~~SR-017~~ | ~~Two-person approval for policy changes (N-of-M quorum)~~ | ~~MUST~~ | ~~Removed — Admin permissions suffice without a second approval~~ |
-| ~~SR-018~~ | ~~Approver cannot be the same as drafter~~ | ~~MUST~~ | ~~Removed — Admin permissions suffice without a second approval~~ |
-| SR-019 | Multi-tenancy isolation (cross-tenant data never mixed) | MUST | Dashboard RBAC - Multi-Tenancy |
-| SR-020 | Data classification enforcement (SECRET, CONFIDENTIAL, INTERNAL) | MUST | Threat Model - Data Classification |
-| SR-021 | Write operations blocked at proxy for non-Admin roles | MUST | Dashboard RBAC - Role Definitions |
-| SR-022 | mTLS sidecar option (Envoy/Ghostunnel) | MAY | Transport Security - mTLS Sidecar Option |
-| SR-023 | `#![forbid(unsafe_code)]` on dashboard Rust crate | MUST | Technical Architecture - Why Rust |
-| SR-024 | Signed cache entries with TTLs to mitigate cache poisoning | MUST | Threat Model - Threat Catalog |
-| SR-025 | Identity alert on TPM key change during re-registration | MUST | Security Audit - Identity Verification Events |
-| SR-026 | Audit log minimum retention of 1 year for compliance | MUST | Compliance - Tamper-Evident Audit Logging |
+| ~~SR-017~~ | ~~Two-person approval for policy changes (N-of-M quorum)~~ | ~~MUST~~ | ~~Removed — Admin permissions suffice without a second approval~~ | Removed |
+| ~~SR-018~~ | ~~Approver cannot be the same as drafter~~ | ~~MUST~~ | ~~Removed — Admin permissions suffice without a second approval~~ | Removed |
+| SR-019 | Multi-tenancy isolation (cross-tenant data never mixed) | MUST | Dashboard RBAC - Multi-Tenancy | Partial |
+| SR-020 | Data classification enforcement (SECRET, CONFIDENTIAL, INTERNAL) | MUST | Threat Model - Data Classification | Not implemented |
+| SR-021 | Write operations blocked at proxy for non-Admin roles | MUST | Dashboard RBAC - Role Definitions | Partial |
+| SR-022 | mTLS sidecar option (Envoy/Ghostunnel) | MAY | Transport Security - mTLS Sidecar Option | Not implemented |
+| SR-023 | `#![forbid(unsafe_code)]` on dashboard Rust crate | MUST | Technical Architecture - Why Rust | Implemented |
+| SR-024 | Signed cache entries with TTLs to mitigate cache poisoning | MUST | Threat Model - Threat Catalog | Partial |
+| SR-025 | Identity alert on TPM key change during re-registration | MUST | Security Audit - Identity Verification Events | Partial |
+| SR-026 | Audit log minimum retention of 1 year for compliance | MUST | Compliance - Tamper-Evident Audit Logging | Partial |
 <!-- CHANGED: SR-027 removed — emergency bypass existed solely to skip the removed two-person workflow -->
-| ~~SR-027~~ | ~~Emergency bypass with break-glass audit trail~~ | ~~MUST~~ | ~~Removed — two-person rule removed; Admin permissions suffice~~ |
-| SR-028 | Configurable idle session timeout | MUST | Dashboard Authentication - User Identity |
-| SR-029 | Rate limiting on dashboard session creation endpoint | MUST | Attestation Modes - Comparative View |
-| SR-030 | PAM authentication replaces OIDC/JWT in Cockpit deployment mode | MUST | Cockpit Plugin - Authentication |
-| SR-031 | Keylime notification signature verification on ingestion | MUST | Revocation - Notification Channels |
-| SR-032 | Direct Mode browser-held mTLS client key in browser/OS keystore — scoped SR-005 deviation | MUST | Secret Management - Credential Lifecycle |
+| ~~SR-027~~ | ~~Emergency bypass with break-glass audit trail~~ | ~~MUST~~ | ~~Removed — two-person rule removed; Admin permissions suffice~~ | Removed |
+| SR-028 | Configurable idle session timeout | MUST | Dashboard Authentication - User Identity | Partial |
+| SR-029 | Rate limiting on dashboard session creation endpoint | MUST | Attestation Modes - Comparative View | Not implemented |
+| SR-030 | PAM authentication replaces OIDC/JWT in Cockpit deployment mode | MUST | Cockpit Plugin - Authentication | Implemented |
+| SR-031 | Keylime notification signature verification on ingestion | MUST | Revocation - Notification Channels | Implemented |
+| SR-032 | Direct Mode browser-held mTLS client key in browser/OS keystore — scoped SR-005 deviation | MUST | Secret Management - Credential Lifecycle | Implemented |
 
 <!-- CHANGED: Added SR-032 for the Direct Mode browser-held mTLS client key (scoped SR-005 deviation) -->
 

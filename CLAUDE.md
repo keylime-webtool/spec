@@ -16,7 +16,7 @@ This is a **specification-only repository** for the [Keylime Monitoring Dashboar
 ### SRS Structure
 
 1. Core Objective
-2. Requirements Inventory Table (FR/NFR/SR summary with traceability)
+2. Requirements Inventory Table (FR/NFR/SR summary with traceability and per-requirement `Status` mirroring SDD Section 6)
 3. Detailed Functional Requirements (FR-001 through FR-118)
 4. Non-Functional Requirements Detail (NFR-001 through NFR-030)
 5. Security Requirements Detail (SR-001 through SR-032)
@@ -40,7 +40,7 @@ Spec-Driven Development (SDD) with strict conventions:
 - **Requirement tags**: `FR-NNN` (functional), `NFR-NNN` (non-functional), `SR-NNN` (security)
 - **Gherkin acceptance criteria**: Every requirement includes `Given/When/Then` scenarios
 - **Cross-references**: Requirements reference each other inline (e.g., `(FR-001)`, `(SR-004)`)
-- **Traceability**: SDD elements trace back to SRS requirements; SRS Section 7 cross-references the SDD
+- **Traceability**: SDD elements trace back to SRS requirements; SRS Section 7 cross-references the SDD; SRS §2 and SDD §6 each carry a per-requirement implementation `Status` that MUST agree (SDD §6 is the source of truth — verified by `scripts/implementation_status.py`)
 
 When editing requirements, maintain all of these conventions. New requirements get the next sequential ID in their category.
 

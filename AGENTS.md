@@ -18,7 +18,7 @@ Requirement ID ranges: `FR-001`–`FR-118`, `NFR-001`–`NFR-030`, `SR-001`–`S
 ### SRS Structure
 
 1. Core Objective
-2. Requirements Inventory Table (FR/NFR/SR summary with traceability sources)
+2. Requirements Inventory Table (FR/NFR/SR summary with traceability sources and per-requirement `Status` mirroring SDD Section 6)
 3. Detailed Functional Requirements
 4. Non-Functional Requirements Detail
 5. Security Requirements Detail
@@ -49,7 +49,7 @@ Spec-Driven Development with strict conventions:
 When adding or changing requirements, maintain **all** of the following:
 
 1. **New requirement IDs**: use the next sequential ID after the current maximum in that category (do not fill historical gaps).
-2. **Inventory table**: add a row to the Requirements Inventory Table (SRS Section 2) with Req ID, description, RFC level, and traceability source.
+2. **Inventory table**: add a row to the Requirements Inventory Table (SRS Section 2) with Req ID, description, RFC level, traceability source, and `Status` (controlled vocabulary: `Implemented` / `Partial` / `Not implemented` / `Removed` / `Unused` — see the semantics at the head of SRS Section 2). A new requirement starts as `Not implemented` unless shipped evidence supports a stronger value. The SRS §2 `Status` MUST equal the SDD §6 `Status` for the same ID; update both in the same change and verify with `./scripts/implementation_status.py`, which rejects mismatched, duplicate, blank, or missing rows.
 3. **Full requirement format** (see existing entries for the pattern):
    - `### FR-NNN: Title` heading
    - `**Description:**` paragraph with RFC 2119 keywords
