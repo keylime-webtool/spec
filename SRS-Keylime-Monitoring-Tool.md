@@ -163,10 +163,12 @@ Status records implementation, not verification: a requirement is *verified* onl
 | FR-114 | Unified paginated Failures list on the Attestation Analytics view replacing the failure categorization and stored-records lists | MUST | Attestation Analytics - Failure Analysis | Implemented |
 | FR-115 | Unified alert generation and deduplication across polling, notifications, thresholds, and domain conditions | MUST | Revocation - Alert Workflow | Partial |
 | FR-116 | Admin-configurable backend environment settings surface | MUST | Settings - Configuration Persistence | Not implemented |
-| FR-117 | Paginated Alert Center list with entries-per-page selector | MUST | Revocation - Alert Workflow | Not implemented |
-| FR-118 | Server-side pagination on the alert list API (page and page size parameters) | MUST | Revocation - Alert Workflow | Not implemented |
+| FR-117 | Paginated Alert Center list with entries-per-page selector | MUST | Revocation - Alert Workflow | Implemented |
+| FR-118 | Server-side pagination on the alert list API (page and page size parameters) | MUST | Revocation - Alert Workflow | Implemented |
 
 <!-- CHANGED: Added FR-117 and FR-118 for paginating the alert list on the Alert Center view — the frontend renders the list in pages with an entries-per-page selector and the backend alert list endpoint accepts page and page size parameters, mirroring the Attestation Analytics pagination scheme (FR-111, FR-112), so Alert Center page load time no longer scales with the total alert count -->
+
+<!-- CHANGED: Marked FR-117 and FR-118 Implemented — paginated alert list shipped in keylime-webtool-backend (FR-118 API) and keylime-webtool-frontend (FR-117 view); verified against the FR-117/FR-118 Gherkin scenarios (backend alerts_pagination integration tests and frontend Alerts/ListPagination tests pass) -->
 
 <!-- CHANGED: Added FR-116 for an Admin-only backend environment settings surface — environment-variable-backed configuration was invisible to the frontend and required env edits plus a restart to change -->
 
