@@ -493,6 +493,11 @@ The `KeylimeClient` is wrapped in `Arc<RwLock<Arc<KeylimeClient>>>` to support h
 | `assigned_policy` | string? | IMA policy name |
 | `mb_policy` | string? | Measured boot policy name |
 | `failure_count` | integer | Consecutive failure count |
+| `source` | `verifier` \| `registrar` \| `both` | Which upstream agent list(s) contain this UUID (FR-119) |
+
+<!-- CHANGED: Added source tag and unmanaged-registration note for FR-119 -->
+
+**Unmanaged Registrations (FR-119):** The agent list and search are the union of the Verifier and Registrar agent UUID lists, keyed by UUID, with each summary carrying a `source` tag (`verifier`, `registrar`, or `both`). A Registrar-only agent (registered but unknown to the Verifier) is surfaced with a distinct `Unmanaged` presentation state plus a warning indicator; its Verifier-derived fields (`state`, `last_attestation`, `assigned_policy`, `mb_policy`, `failure_count`) are rendered as not-available placeholders rather than fabricated values. Unmanaged rows are excluded from the default view and its pagination totals; an opt-in filter chip (3.4.3) admits them. The Registrar agent list is consumed read-only as pass-through data via `KeylimeClient::list_registrar_agents` (`GET /v2/agents/`); the backend never writes to the Registrar from this path (NFR-003), and a Registrar list failure degrades to the Verifier list with a staleness/error indicator (NFR-016).
 
 <!-- CHANGED: Added Agent List Response Format subsection -->
 **Agent List Response Format:** The Keylime Verifier and Registrar APIs return agent UUID lists in different structures. The backend normalizes both formats into a flat `Vec<String>` before merging:
@@ -502,7 +507,7 @@ The `KeylimeClient` is wrapped in `Arc<RwLock<Arc<KeylimeClient>>>` to support h
 | Verifier | `GET /v2/agents/` | Nested arrays | `[["uuid1"], ["uuid2"]]` |
 | Registrar | `GET /v2/agents/` | Flat array | `["uuid1", "uuid2"]` |
 
-The backend deserializer accepts both shapes transparently, enabling a single merge pass regardless of which API provided the list.
+The backend deserializer accepts both shapes transparently, enabling a single merge pass regardless of which API provided the list. The merge is keyed by UUID and tags each row with its source (`verifier`, `registrar`, or `both`) per FR-119.
 
 **Trace:** Implementation -- `keylime-webtool-backend/src/models/agent.rs`
 
@@ -982,8 +987,8 @@ All list endpoints use a standard pagination wrapper inside `data`:
 +-- /kpis
 |   +-- GET /                    Fleet KPI aggregation (FR-001)
 +-- /agents
-|   +-- GET /                    List agents, paginated + filtered (FR-012, FR-013, FR-014)
-|   +-- GET /search              Global search by UUID/IP (FR-004)
+|   +-- GET /                    List agents, paginated + filtered, unioned Verifier + Registrar with `source` filter (FR-012, FR-013, FR-014, FR-119)
+|   +-- GET /search              Global search by UUID/IP, unioned Verifier + Registrar with `source` filter (FR-004, FR-119)
 |   +-- POST /bulk               Bulk operations (FR-016; bulk delete supports chained Registrar registration removal, FR-109)
 |   +-- GET /:id                 Agent detail (FR-018)
 |   +-- POST /:id/actions/:act   Agent actions (FR-019; delete action accepts `remove_registration` flag chaining the Registrar deletion, FR-109)
@@ -1066,6 +1071,10 @@ All list endpoints use a standard pagination wrapper inside `data`:
     +-- PUT /environment         Update editable environment settings (FR-116, Admin only)
 
 ```
+
+<!-- CHANGED: FR-119 agent list/search union and source filter -->
+
+**Agent List Union and `source` Filter (FR-119):** `GET /api/agents` and `GET /api/agents/search` union the Verifier and Registrar agent UUID lists (Registrar read-only pass-through, never written) and tag every summary's `source` as `verifier`, `registrar`, or `both`. Both endpoints accept the `source` query parameter (`verifier`, `registrar`, `both`; comma-separated for multiple values): `verifier` matches rows tagged `verifier` or `both`, `registrar` matches rows tagged `registrar` or `both`, and `both` matches only rows present in both lists. When omitted, `source` defaults to `verifier`, so Registrar-only rows are excluded from the default view and from `total_items`/`total_pages`; the filter is applied before pagination. The frontend unmanaged filter chip (off by default) adds `registrar` to the requested sources. If the Registrar list cannot be fetched, the endpoints serve the Verifier list, rows are tagged only `verifier`, and the frontend shows a staleness/error indicator while disabling the chip (NFR-016).
 
 <!-- CHANGED: Added /metrics endpoint for FR-063 Prometheus scrape -->
 
@@ -1359,6 +1368,8 @@ tokio::spawn(background_observation_loop)
     |   +-- Every 10th tick (5 min / 30s = 10):
     |       +-- Full fleet reconciliation sweep (NFR-020)
     |       +-- Compare cached state against Verifier, log corrections
+    |       +-- Fetch Registrar agent UUID list (read-only)
+    |       +-- Compare Verifier and Registrar UUID sets: one-source UUIDs -> info notification + audit entry (FR-120)
     |
     +-- tokio::select! { _ = interval.tick() => ..., _ = shutdown_rx => break }
 ```
@@ -1372,6 +1383,7 @@ tokio::spawn(background_observation_loop)
 | FR-024 (Attestation Analytics) | The background task is the primary data producer for `AttestationRepository`, ensuring timeline charts have continuous data |
 | NFR-006 (Event-Driven Ingestion) | When ZeroMQ event-driven ingestion is available, the background task serves as the fallback/reconciliation mechanism rather than the primary data path |
 | FR-115 (Alert Generation) | The observation task is a mandatory alert trigger source: it feeds state transitions and FR-099 field changes into the same generation service as the notification pipeline, so polling-detected failures alert even when no notification channel is enabled |
+| FR-120 (Registration Drift) | The same sweep compares the Verifier and Registrar UUID sets (FR-119 union); a UUID present in only one source is recorded once per drift episode as an info-level notification plus an audit entry, mirroring FR-101 and never raising a critical alert |
 
 **Reuse of `record_agent_observations()`:** The background task calls the same `pub(crate) async fn record_agent_observations(state: &AppState)` used by the attestation API handlers. This function iterates agents, consults the dedup tracker on `AppState`, and stores results via `AttestationRepository::store_result()`. Sharing this function guarantees identical observation logic whether triggered by an API request or the background task.
 
@@ -1776,6 +1788,7 @@ Maximum 5 parallel concurrent log fetches to the Verifier API, enforced via Toki
 | `FallbackAttestationRepository` preserves current behavior | Timeline distribution algorithm (3.7.1) runs inside the fallback repository implementation, not in the handler; isolates the pre-DB algorithm behind the trait so the same handler code works with real history data once `SqlAttestationRepository` is implemented | FR-024 |
 | Background `tokio::spawn` task for observations | Decouples attestation recording from frontend requests; ensures timeline data is continuous even when no user is viewing the dashboard; reuses `record_agent_observations()` to guarantee identical logic in both paths; 30s interval aligns with NFR-007 polling cadence and dedup tracker window | FR-087, NFR-007, NFR-020 |
 | No `AgentRepository` — agents excluded from repository pattern | Agents are Keylime-owned data observed via pass-through proxy; all operations (list, detail, actions, bulk) forward to Verifier/Registrar APIs and cache responses (10s TTL). Keeping agents out of the repository layer preserves graceful degradation (NFR-016): agent listings work even when the webtool DB is down. `agent_id` in attestation/alert records is a bare UUID reference, not a foreign key requiring local agent persistence | FR-012, NFR-016 |
+| No "Source" column; unmanaged badge + opt-in filter chip | A Source column on every row would add noise for the common case where an agent exists in both sources; Registrar-only agents are exceptional and self-explanatory once badged. A distinct unmanaged state plus warning indicator makes them recognizable, and an off-by-default chip keeps the default fleet view identical to FR-012 while making the union discoverable on demand. The backend still tags every row's `source` so the chip composes with server-side filtering and pagination | FR-119 |
 
 <!-- CHANGED: Added 7 repository abstraction design rationale entries -->
 <!-- CHANGED: Added 4 Cockpit plugin design rationale entries -->
@@ -1981,6 +1994,9 @@ Status records implementation, not verification: a requirement is *verified* onl
 | FR-116 | 3.3.1, 3.4.3, 3.8.1 | `GET/PUT /api/settings/environment` (Admin only); `EnvironmentSettingView` inventory with source and mutability classification; `Arc<RwLock<EnvironmentSettings>>` in `AppState`; TOML `[environment]` persistence per FR-075; secret values masked | Not implemented |
 | FR-117 | 3.2.2, 3.4.2 | `Alerts.tsx` alert list rendered server-side paginated (FR-118): entries-per-page selector (5/10/25/50/100, default 5), First/Previous/Next/Last navigation, "Showing X-Y of Z alerts \| Page N of M" footer, reset to page 1 on filter change (FR-085) with the page size preserved, alert lifecycle actions (FR-047) available on every page, `?page=`/`?page_size=` query parameters for deep links alongside `?severity=`/`?type=`/`?state=` | Implemented |
 | FR-118 | 3.3.11, 3.4.2, 3.4.3 | `GET /api/alerts` accepts `page`/`page_size` query parameters (`page` defaults to 1, `page_size` to 5, aligned with the FR-117 selector default) composing with the severity/type/state filters; `AlertFilter` carries pagination state through `AlertRepository::list`; responses use the `PaginatedResponse<Alert>` wrapper; `page_size` capped at a configurable maximum (default 100), values below 1 rejected with 400, pages beyond `total_pages` return empty items with correct totals; ordered newest-first by `created_timestamp` with deterministic tie-break; sole data source for the Alert Center list (FR-117) with the `Alert` item schema unchanged | Implemented |
+| FR-119 | 3.3.2, 3.4.3 | Agent summary `source` tag (`verifier`/`registrar`/`both`) and unmanaged presentation state; `GET /api/agents` and `GET /api/agents/search` union the Verifier + Registrar UUID lists with the `source` filter applied before pagination (default `verifier`, chip adds `registrar`); Registrar list read-only pass-through (NFR-003); Registrar failure degrades to the Verifier list with a staleness indicator and disabled chip (NFR-016) | Not implemented |
+| FR-120 | 3.5.4 | Reconciliation-sweep registration-drift extension: UUIDs present in only one of the Verifier/Registrar lists produce one info-level notification (FR-096) plus an audit entry (FR-042) per drift episode; never a critical alert; resolution audited | Not implemented |
+<!-- CHANGED: Added FR-119 and FR-120 rows for fleet source reconciliation and registration drift detection -->
 <!-- CHANGED: Added FR-115 row for unified alert generation and deduplication; also added previously missing FR-048/FR-049 traceability rows -->
 
 <!-- CHANGED: Added FR-117 and FR-118 rows — the alert list on the Alert Center view is paginated with an entries-per-page selector and served page by page by the alert list API, mirroring the FR-111/FR-112 pagination scheme; FR-047 and FR-085 rows amended to reference the paginated list -->
