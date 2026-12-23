@@ -165,6 +165,8 @@ Status records implementation, not verification: a requirement is *verified* onl
 | FR-116 | Admin-configurable backend environment settings surface | MUST | Settings - Configuration Persistence | Not implemented |
 | FR-117 | Paginated Alert Center list with entries-per-page selector | MUST | Revocation - Alert Workflow | Implemented |
 | FR-118 | Server-side pagination on the alert list API (page and page size parameters) | MUST | Revocation - Alert Workflow | Implemented |
+| FR-119 | Agent fleet source reconciliation (Verifier ∪ Registrar) with unmanaged-registration surfacing | MUST | Agent Fleet - List View | Not implemented |
+| FR-120 | Registrar/Verifier registration drift detection via reconciliation | SHOULD | Revocation - Alert Workflow | Not implemented |
 
 <!-- CHANGED: Added FR-117 and FR-118 for paginating the alert list on the Alert Center view — the frontend renders the list in pages with an entries-per-page selector and the backend alert list endpoint accepts page and page size parameters, mirroring the Attestation Analytics pagination scheme (FR-111, FR-112), so Alert Center page load time no longer scales with the total alert count -->
 
@@ -185,6 +187,8 @@ Status records implementation, not verification: a requirement is *verified* onl
 <!-- CHANGED: Added FR-109 for chained delete — the delete confirmation dialog offers an optional Registrar registration removal step, mirroring the separate delete/regdelete semantics of upstream keylime_tenant -->
 
 <!-- CHANGED: Added FR-110 for clickable Failed and Timed Out KPI cards on the Attestation Analytics view — the cards act as in-page result filters instead of static text boxes -->
+
+<!-- CHANGED: Added FR-119 and FR-120 for agent-fleet source reconciliation and registration drift detection — the agent list/search unions the Verifier and Registrar UUID lists (tagging each row verifier/registrar/both), surfaces Registrar-only "unmanaged" registrations behind an off-by-default filter chip without fabricating attestation data, and reports one-source UUIDs from the NFR-020 sweep as info-level notifications plus audit entries, mirroring FR-101 -->
 
 ### 2.2 Non-Functional Requirements
 
@@ -4269,6 +4273,114 @@ Feature: Paginated Alert List API
     Then the response MUST contain at most 5 items
 ```
 
+### FR-119: Agent Fleet Source Reconciliation (Verifier ∪ Registrar) with Unmanaged-Registration Surfacing
+
+<!-- CHANGED: Added FR-119 so the agent fleet list/search unions the Verifier and Registrar agent lists keyed by UUID, tags each row's source, and surfaces Registrar-only agents as unmanaged registrations behind an opt-in filter chip instead of silently dropping them -->
+
+**Description:** The agent fleet list (FR-012) and the global agent search (FR-004) MUST present the union of the agent UUIDs reported by the Keylime Verifier and the Keylime Registrar, keyed by UUID: a UUID present in both upstream lists MUST appear exactly once, and every agent summary MUST carry a `source` tag with the value `verifier` (Verifier only), `registrar` (Registrar only), or `both`. The Registrar agent list MUST be consumed read-only through its existing list API as pass-through data; this requirement MUST NOT introduce any write to the Registrar or any modification to Keylime components (NFR-003). Agents known to the Verifier MUST keep the FR-012 presentation and the FR-014 filtering behaviour unchanged.
+
+A UUID that is registered at the Registrar but unknown to the Verifier MUST be surfaced as an *unmanaged registration* rather than omitted: the row MUST render with a distinct unmanaged state (not one of the Keylime operational states of FR-069) and a warning indicator explaining that the agent is registered but not monitored by the Verifier. Because the Verifier has never attested such an agent, the row MUST NOT display imagined attestation data: last attestation, assigned IMA/MB policy, operational state, and failure count MUST be rendered as an explicit not-available placeholder (never a fabricated value, a zero, or a Keylime state). Only fields actually provided by the Registrar (e.g., the agent UUID and, when available, registration metadata) MAY be displayed.
+
+Unmanaged registrations MUST be hidden from the default fleet view: they MUST be excluded from the list, from the global search results, and from the pagination totals (FR-013) unless the user enables a dedicated opt-in filter chip for unmanaged registrations. The chip MUST be off by default, unmanaged rows MUST NOT appear in the view while it is off, and the chip's scope MUST be applied before pagination so that the total agent count and total page count always reflect the active filter (FR-014 composes with it). The backend list and search endpoints MUST expose the corresponding `source` filter so that this scope is applied server-side.
+
+If the Registrar list API is unavailable, unreachable, or returns an error, the System MUST still serve the Verifier agent list (NFR-016): the fleet view MUST remain usable, a staleness/error indicator MUST state that Registrar data could not be loaded and that unmanaged registrations may be missing, source tags MUST be limited to what the reachable sources can prove (no row may be tagged `both` on the strength of a failed Registrar call), and the unmanaged filter chip MUST be disabled with an explanation. A Registrar failure MUST NOT turn the fleet view into an error page.
+
+**Trace:** Agent Fleet - List View; FR-012 (Agent Fleet List View); FR-013 (Agent List Pagination); FR-014 (Advanced Multi-Criteria Agent Filtering); FR-004 (Global Agent Search); FR-069 (Agent State Machine); FR-095 (Registrar Reachability); FR-101 (Externally Deleted Agent Detection); NFR-003 (Non-Invasive Architecture); NFR-016 (Graceful Degradation)
+
+```gherkin
+Feature: Agent Fleet Source Reconciliation
+
+  Scenario: Agent present in both sources is listed once
+    Given agent "d432fbb3-d2f1-4a97-9ef7-75bd81c00002" is registered at the Registrar
+    And the Verifier also reports agent "d432fbb3-d2f1-4a97-9ef7-75bd81c00002"
+    When the user opens the Agent Fleet view
+    Then the agent MUST appear exactly once in the list
+    And its source tag MUST be "both"
+    And its attestation data MUST be rendered per FR-012
+
+  Scenario: Registrar-only agent is hidden by default
+    Given agent "agent-reg-only-01" is registered at the Registrar
+    And the Verifier does not know agent "agent-reg-only-01"
+    And the unmanaged filter chip is disabled (default)
+    When the user opens the Agent Fleet view
+    Then "agent-reg-only-01" MUST NOT be listed
+    And the total agent count MUST NOT include "agent-reg-only-01"
+
+  Scenario: Registrar-only agent is surfaced as unmanaged when the chip is enabled
+    Given agent "agent-reg-only-01" is registered at the Registrar
+    And the Verifier does not know agent "agent-reg-only-01"
+    When the user enables the unmanaged filter chip
+    Then "agent-reg-only-01" MUST be listed with the unmanaged state
+    And a warning indicator MUST explain that it is registered but not monitored by the Verifier
+    And its last attestation, assigned policy, operational state, and failure count MUST be shown as not available
+    And no fabricated attestation value MUST be displayed
+
+  Scenario: Verifier-only agent keeps its normal presentation
+    Given agent "agent-ver-only-01" is known to the Verifier
+    And the Registrar does not list agent "agent-ver-only-01"
+    When the user opens the Agent Fleet view
+    Then "agent-ver-only-01" MUST be listed with source tag "verifier"
+    And it MUST NOT be presented as an unmanaged registration
+
+  Scenario: Pagination totals reflect the unmanaged filter
+    Given the Verifier reports 40 agents
+    And the Registrar reports 5 additional agents unknown to the Verifier
+    And the page size is 25
+    When the unmanaged filter chip is disabled
+    Then the footer MUST show a total of 40 agents over 2 pages
+    When the user enables the unmanaged filter chip
+    Then the footer MUST show a total of 45 agents over 2 pages
+
+  Scenario: Registrar API unavailable degrades to the Verifier list
+    Given the Registrar list API is unreachable
+    And the Verifier reports 40 agents
+    When the user opens the Agent Fleet view
+    Then the 40 Verifier agents MUST be listed
+    And a staleness/error indicator MUST state that Registrar data is unavailable
+    And the unmanaged filter chip MUST be disabled with an explanation
+    And the view MUST NOT be replaced by an error page
+```
+
+### FR-120: Registrar/Verifier Registration Drift Detection
+
+<!-- CHANGED: Added FR-120 for the opposite drift to FR-101: a UUID registered at the Registrar but unknown to the Verifier (or vice versa) is reported as an info-level notification plus audit entry from the NFR-020 reconciliation sweep, never as a critical alert -->
+
+**Description:** The System SHOULD detect registration drift between the Keylime Verifier and Keylime Registrar agent lists during the periodic reconciliation sweep (NFR-020), mirroring the informational handling of externally deleted agents (FR-101). Registration drift exists for a UUID when it appears in exactly one of the two upstream lists: `registrar_only` (registered but not monitored by the Verifier, e.g., an enrollment that never completed or a Verifier-side deletion) or `verifier_only` (monitored but no longer registered, e.g., a Registrar-side registration removal). For each drifting UUID the System SHOULD record an info-level notification identifying the UUID and the drift direction in the notification history (FR-096) and an audit entry in the audit log (FR-042), reusing the FR-119 union comparison. The System MUST NOT raise a critical alert for registration drift, because it may be routine operational activity such as in-progress enrollment or decommissioning. A drift notification MUST be recorded once per UUID per drift episode: repeated sweeps while the same UUID remains in the same one-source state MUST NOT create duplicate notifications, and a new notification MAY be recorded only after the UUID has returned to a consistent state (both sources) and drifted again. When a previously reported UUID returns to both sources, the System SHOULD record the resolution in the audit log.
+
+**Trace:** Revocation - Alert Workflow; FR-101 (Externally Deleted Agent Detection); FR-119 (Agent Fleet Source Reconciliation); FR-042 (Audit Event Log); FR-096 (Notification History); FR-047 (Alert Lifecycle Workflow); NFR-020 (Periodic Reconciliation)
+
+```gherkin
+Feature: Registration Drift Detection
+
+  Scenario: Registrar-only registration is reported
+    Given agent "drift-reg-01" is listed by the Registrar
+    And agent "drift-reg-01" is not listed by the Verifier
+    When the reconciliation sweep runs
+    Then an info-level notification MUST be recorded stating that the agent is registered but not monitored
+    And the audit log MUST record the drift with the agent identifier and direction "registrar_only"
+    And no critical alert MUST be raised
+
+  Scenario: Verifier-only registration is reported
+    Given agent "drift-ver-01" is listed by the Verifier
+    And agent "drift-ver-01" is not listed by the Registrar
+    When the reconciliation sweep runs
+    Then an info-level notification MUST be recorded stating that the agent is monitored but not registered
+    And the audit log MUST record the drift with the agent identifier and direction "verifier_only"
+
+  Scenario: No duplicate notification across sweeps
+    Given agent "drift-reg-01" was reported as registrar_only in a previous sweep
+    And it is still absent from the Verifier agent list
+    When the next reconciliation sweep runs
+    Then no additional drift notification MUST be recorded for "drift-reg-01"
+
+  Scenario: Drift resolves
+    Given agent "drift-reg-01" was reported as registrar_only
+    And the Verifier now lists agent "drift-reg-01"
+    When the reconciliation sweep runs
+    Then the drift episode MUST be considered resolved
+    And the resolution SHOULD be recorded in the audit log
+```
+
 ---
 
 ## 4. Non-Functional Requirements Detail
@@ -5775,6 +5887,10 @@ As defined in the source presentation, the implementation follows three phases:
 <!-- CHANGED: Added phase mapping for FR-117 and FR-118 (paginated Alert Center list) -->
 
 **Paginated Alert Center List:** FR-117 and FR-118 extend the Phase 2 "alert notifications" scope: the alert list on the Alert Center view moves from an unbounded list to a paginated list with an entries-per-page selector, and the alert list endpoint gains server-side `page`/`page_size` parameters, mirroring the Attestation Analytics pagination scheme (FR-111, FR-112). They introduce no new screens — pagination controls on the existing Alert Center view and pagination parameters on the existing `GET /api/alerts` endpoint — and are motivated by Alert Center page load time growing with the total alert count.
+
+<!-- CHANGED: Added phase mapping for FR-119 (fleet source reconciliation) and FR-120 (registration drift detection) -->
+
+**Agent Fleet Source Reconciliation:** FR-119 extends the Phase 1 "agent fleet list" scope (FR-012 through FR-015): the fleet list and global search union the Verifier and Registrar agent UUID lists, tag each row's source, and surface Registrar-only agents as unmanaged registrations behind an off-by-default filter chip. It introduces no new screens — an unmanaged state/badge and one filter chip on the existing Agent Fleet view, plus a `source` filter on the existing `GET /api/agents` and `GET /api/agents/search` endpoints — and reuses the existing read-only Registrar agent list, so no Keylime change is required (NFR-003). FR-120 extends the Phase 2 "alert notifications" scope alongside FR-101: the same NFR-020 reconciliation sweep reports one-source UUIDs as info-level notifications plus audit entries, never as critical alerts.
 
 **Trace:** Implementation Roadmap
 
