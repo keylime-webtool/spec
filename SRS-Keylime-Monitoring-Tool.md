@@ -1841,7 +1841,7 @@ Feature: Mixed Mode Unified Views
 
 ### FR-057: Backend Connectivity Status Dashboard
 
-**Description:** The System MUST display a real-time connectivity status dashboard for all backend services. Monitored services MUST include: Webtool Backend (the dashboard's own backend) with UP/DOWN status via settings endpoint probe (FR-077); Core Services (Verifier, Registrar) with their configured endpoint URLs, UP/DOWN/HIGH LOAD status, and uptime; Database Backends (Verifier DB, Registrar DB) with average query time and migration revision; Durable Attestation Backends (Rekor, Redis, RFC 3161 TSA) with latency and connection state; and Notification Channels (ZeroMQ, Webhook, Agent notifications) with delivery status. Each service MUST display a health indicator (green/yellow/red). Core Services health checks MUST use lightweight HTTP probes that bypass the circuit breaker to reflect real connectivity status even when the circuit breaker is open. The connectivity status endpoint MUST report the real configured service URLs instead of placeholder values. The Integrations page header MUST display the active environment mode (FR-074/FR-102) as `Integrations (Mock)`, `Integrations (Production)`, or `Integrations (Direct)`, and each Core Service entry (Verifier, Registrar) MUST display its mode suffix as `Verifier (Mock)` / `Verifier (Production)` / `Verifier (Direct)` and `Registrar (Mock)` / `Registrar (Production)` / `Registrar (Direct)` consistent with the header mode.
+**Description:** The System MUST display a real-time connectivity status dashboard for all backend services. Monitored services MUST include: Webtool Backend (the dashboard's own backend) with UP/DOWN status via settings endpoint probe (FR-077); Core Services (Verifier, Registrar) with their configured endpoint URLs, UP/DOWN/HIGH LOAD status, and uptime; Database Backends (Verifier DB, Registrar DB) with average query time and migration revision; Durable Attestation Backends (Rekor, Redis, RFC 3161 TSA) with latency and connection state; and Notification Channels (ZeroMQ, Webhook, Agent notifications) with delivery status. Each service MUST display a health indicator (green/yellow/red). Core Services health checks MUST use lightweight HTTP probes that bypass the circuit breaker to reflect real connectivity status even when the circuit breaker is open. The connectivity status endpoint MUST report the real configured service URLs instead of placeholder values. The Integrations page header MUST display the active environment mode (FR-074/FR-102) as `Integrations (Mock)`, `Integrations (Production)`, or `Integrations (Direct)`.
 
 **Trace:** Integration Status - Backend Connectivity
 
@@ -1897,22 +1897,16 @@ Feature: Backend Connectivity Status
     Given the active environment mode is "Mock"
     When the user navigates to the Integration Status view
     Then the page header MUST display "Integrations (Mock)"
-    And the Verifier entry MUST display "Verifier (Mock)"
-    And the Registrar entry MUST display "Registrar (Mock)"
 
   Scenario: Integrations header displays production mode
     Given the active environment mode is "Production"
     When the user navigates to the Integration Status view
     Then the page header MUST display "Integrations (Production)"
-    And the Verifier entry MUST display "Verifier (Production)"
-    And the Registrar entry MUST display "Registrar (Production)"
 
   Scenario: Integrations header displays direct mode
     Given the active environment mode is "Direct"
     When the user navigates to the Integration Status view
     Then the page header MUST display "Integrations (Direct)"
-    And the Verifier entry MUST display "Verifier (Direct)"
-    And the Registrar entry MUST display "Registrar (Direct)"
 ```
 
 > **Direct Mode Note:** In Direct Mode the "Webtool Backend" section MUST NOT be rendered and its probe MUST NOT be polled (FR-103); Core Services status is measured by the frontend directly against the Verifier/Registrar (FR-108).

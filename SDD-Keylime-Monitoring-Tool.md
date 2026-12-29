@@ -1967,7 +1967,7 @@ Status records implementation, not verification: a requirement is *verified* onl
 | FR-054 | 3.4.3 | `GET /api/attestations/pull-mode` | Implemented |
 | FR-055 | 3.4.3 | `GET /api/attestations/push-mode` | Implemented |
 | FR-056 | 3.3.3, 3.4.3 | Pull/push state enums and `attestation_mode` on the unified fleet list; no unified/pull/push toggle or mode drill-down view | Partial |
-| FR-057 | 3.2.2, 3.4.3, 3.7.3 | `GET /api/integrations/status` with health probes; Integrations header `Integrations (Mock/Production/Direct)` and per-service `Verifier (…)` / `Registrar (…)` mode suffix from FR-074/FR-102 mode flag | Implemented |
+| FR-057 | 3.2.2, 3.4.3, 3.7.3 | `GET /api/integrations/status` with health probes; Integrations header `Integrations (Mock/Production/Direct)` from FR-074/FR-102 mode flag | Implemented |
 | FR-058 | 3.4.3, 3.7.3 | `GET /api/integrations/durable` placeholder reporting TimescaleDB and Redis as not_configured; no Rekor, TSA, or SQL backend probing | Partial |
 | FR-059 | 3.4.3 | `GET /api/compliance/frameworks`, `/reports/:framework` | Implemented |
 | FR-060 | 3.4.3 | `POST /api/compliance/reports/:framework/export` routed stub returning not implemented; no PDF or CSV generation | Partial |
