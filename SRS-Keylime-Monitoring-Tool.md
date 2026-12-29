@@ -167,6 +167,10 @@ Status records implementation, not verification: a requirement is *verified* onl
 | FR-118 | Server-side pagination on the alert list API (page and page size parameters) | MUST | Revocation - Alert Workflow | Implemented |
 | FR-119 | Agent fleet source reconciliation (Verifier ∪ Registrar) with unmanaged-registration surfacing | MUST | Agent Fleet - List View | Not implemented |
 | FR-120 | Registrar/Verifier registration drift detection via reconciliation | SHOULD | Revocation - Alert Workflow | Not implemented |
+| FR-121 | Paginated correlated incident list with entries-per-page selector on the Attestations view | MUST | Attestation Analytics - Automatic Correlation | Not implemented |
+| FR-122 | Server-side pagination on the correlated incident list API (page and page size parameters) | MUST | Attestation Analytics - Automatic Correlation | Not implemented |
+
+<!-- CHANGED: Added FR-121 and FR-122 for paginating the correlated incident list on the Attestations view — the frontend renders the incident list in pages with an entries-per-page selector and the backend incident list endpoint accepts page and page size parameters, mirroring the Attestation Analytics pagination scheme (FR-111, FR-112) and the Alert Center scheme (FR-117, FR-118), so Attestations page load time no longer scales with the total incident count -->
 
 <!-- CHANGED: Added FR-117 and FR-118 for paginating the alert list on the Alert Center view — the frontend renders the list in pages with an entries-per-page selector and the backend alert list endpoint accepts page and page size parameters, mirroring the Attestation Analytics pagination scheme (FR-111, FR-112), so Alert Center page load time no longer scales with the total alert count -->
 
@@ -4381,6 +4385,131 @@ Feature: Registration Drift Detection
     And the resolution SHOULD be recorded in the audit log
 ```
 
+### FR-121: Paginated Correlated Incident List
+
+<!-- CHANGED: Added FR-121 so the correlated incident list on the Attestations view is rendered paginated with an entries-per-page selector, mirroring the Attestation Analytics failure-list pagination pattern (FR-111) and the Alert Center alert-list pattern (FR-117); loading the full unbounded incident list made Attestations page load time scale with the total incident count -->
+
+**Description:** The correlated incident list (FR-026) on the Attestation Analytics view (FR-024) MUST be displayed paginated, mirroring the paginated failure-list pattern (FR-111) and the paginated alert-list pattern (FR-117). The System MUST fetch only the entries of the current page from the paginated incident list API (FR-122) and MUST NOT load the complete incident set to render a page. The list MUST provide an "entries per page" selector offering the page sizes 5, 10, 25, 50, and 100, defaulting to 5. The list MUST provide page navigation controls (First, Previous, Next, Last) and a footer displaying the current page range, total incident count, and total page count. Changing the page or the page size MUST fetch the corresponding page from the backend. Changing or clearing any incident filter (e.g., correlation type per FR-026) MUST reset the list to page 1 while preserving the selected entries-per-page size, and filtered requests MUST be scoped server-side so that pagination composes with the filter. The incident detail link (FR-027, FR-028) MUST remain navigable on every page. The selected page size SHOULD persist across visits to the view. The current page and page size SHOULD be reflected in the URL query string alongside any filter parameters (e.g., `/attestations?incident_page=2&incident_page_size=50` or the incident-section equivalent) so that deep links and page reloads preserve the pagination state.
+
+**Trace:** Attestation Analytics - Automatic Correlation; FR-026 (Automatic Failure Correlation); FR-027 (Root Cause Suggestion and Recommended Actions); FR-013 (Agent List Pagination); FR-111 (Paginated Failure Categorization List); FR-117 (Paginated Alert Center List); FR-122 (Paginated Incident List API)
+
+```gherkin
+Feature: Paginated Correlated Incident List
+
+  Scenario: First page is loaded on view entry
+    Given 200 correlated incidents are recorded
+    When the user navigates to the Attestation Analytics view
+    Then the correlated incident list MUST display incidents 1-5
+    And the footer MUST show "Showing 1-5 of 200 incidents | Page 1 of 40"
+    And only the entries of the requested page MUST be fetched from the backend
+
+  Scenario: Navigate to the next page
+    Given the correlated incident list displays page 1 with a page size of 25
+    When the user clicks "Next Page"
+    Then incidents 26-50 MUST be displayed
+    And the footer MUST show "Showing 26-50 of 200 incidents | Page 2 of 8"
+
+  Scenario: Navigate beyond the last page
+    Given the correlated incident list displays the last page
+    When the user views the "Next Page" control
+    Then the "Next Page" control MUST be disabled
+
+  Scenario: Change the entries per page
+    Given the correlated incident list displays page 1 with a page size of 25
+    When the user selects "50" in the "entries per page" selector
+    Then the list MUST display incidents 1-50
+    And the footer MUST show "Showing 1-50 of 200 incidents | Page 1 of 4"
+
+  Scenario: Select the compact 5-entry page size
+    Given the correlated incident list displays page 1 with a page size of 25
+    And 200 correlated incidents are recorded
+    When the user selects "5" in the "entries per page" selector
+    Then the list MUST display incidents 1-5
+    And the footer MUST show "Showing 1-5 of 200 incidents | Page 1 of 40"
+
+  Scenario: Entries per page selector defaults and options
+    Given the user has never changed the entries per page selection
+    When the user opens the Attestation Analytics view
+    Then the "entries per page" selector MUST default to 5
+    And the selector MUST offer the options 5, 10, 25, 50, and 100
+
+  Scenario: Changing a filter resets pagination
+    Given a correlation filter is inactive
+    And the correlated incident list displays page 3
+    When the user applies a correlation filter (e.g., "Temporal")
+    Then the list MUST display the first page of incidents matching that correlation type
+    And the pagination metadata MUST reflect the filtered total
+
+  Scenario: Incident detail links are available on every page
+    Given the correlated incident list displays page 2
+    And a correlated incident grouping 15 failures is listed on that page
+    When the user clicks the incident detail link
+    Then the System MUST navigate to the incident detail view (FR-027) for that incident
+
+  Scenario: Empty incident list state
+    Given no correlated incidents are recorded
+    When the user navigates to the Attestation Analytics view
+    Then the correlated incident list MUST display an empty state
+    And the pagination controls MUST be hidden or disabled
+
+  Scenario: Pagination state is preserved in the URL
+    Given the correlated incident list displays page 2 with a page size of 50 and a correlation filter active
+    When the user reloads the page or opens the URL in a new tab
+    Then page 2 with a page size of 50 and the correlation filter SHOULD be active on load
+```
+
+### FR-122: Paginated Correlated Incident List API
+
+<!-- CHANGED: Added FR-122 so the backend incident list endpoint returns incidents page by page with page number and page size parameters, bounding response payloads when the incident count is high -->
+
+**Description:** The backend correlated incident list endpoint `GET /api/attestations/incidents` MUST support server-side pagination via the query parameters `page` (1-based, default: 1) and `page_size` (default: 5), and MUST return the standard paginated response wrapper containing `items`, `page`, `page_size`, `total_items`, and `total_pages`. This endpoint MUST be the sole data source for the correlated incident list on the Attestation Analytics view. The endpoint MUST accept the incident filters (correlation type per FR-026 and any future incident dimensions) so that pagination composes with them. The endpoint MUST always return a paginated response; no unbounded full-list response mode MUST be offered. The backend MUST validate the pagination parameters: `page` or `page_size` values below 1 MUST be rejected with a 400 Bad Request error. The `page_size` MUST be capped at a configurable maximum (default: 100); requested page sizes above the cap MUST be served with the cap. A `page` beyond the last page MUST return an empty `items` array with the correct `total_items` and `total_pages` values rather than an error.
+
+**Trace:** Attestation Analytics - Automatic Correlation; FR-026 (Automatic Failure Correlation); FR-027 (Root Cause Suggestion and Recommended Actions); FR-112 (Paginated Failure List API); FR-118 (Paginated Alert List API); FR-121 (Paginated Correlated Incident List)
+
+```gherkin
+Feature: Paginated Correlated Incident List API
+
+  Scenario: Return the requested page
+    Given 200 correlated incidents are recorded
+    When the client requests GET /api/attestations/incidents?page=2&page_size=25
+    Then the response MUST contain incidents 26-50 in the items array
+    And the pagination metadata MUST show page 2, page_size 25, total_items 200, and total_pages 8
+
+  Scenario: Default pagination parameters
+    Given 200 correlated incidents are recorded
+    When the client requests GET /api/attestations/incidents without pagination parameters
+    Then the response MUST contain the first 5 incidents
+    And the pagination metadata MUST show page 1 and page_size 5
+
+  Scenario: Reject invalid pagination parameters
+    When the client requests GET /api/attestations/incidents with page=0 or page_size=0
+    Then the backend MUST respond with 400 Bad Request
+    And the error MUST identify the invalid parameter
+
+  Scenario: Cap an excessive page size
+    Given the maximum page size is 100
+    When the client requests GET /api/attestations/incidents?page_size=5000
+    Then the response MUST be served with a page size of 100
+    And the pagination metadata MUST show page_size 100
+
+  Scenario: Page beyond the last page
+    Given 200 correlated incidents are recorded with a page size of 25
+    When the client requests GET /api/attestations/incidents?page=9
+    Then the response MUST contain an empty items array
+    And the pagination metadata MUST still show total_items 200 and total_pages 8
+
+  Scenario: Pagination composes with the incident filters
+    Given 200 correlated incidents are recorded of which 33 are Temporal
+    When the client requests GET /api/attestations/incidents?correlation_type=Temporal&page_size=25
+    Then the items array MUST contain only Temporal incidents
+    And the pagination metadata MUST show total_items 33 and total_pages 2
+
+  Scenario: Response size is bounded regardless of incident volume
+    Given 100,000 correlated incidents are recorded
+    When the client requests GET /api/attestations/incidents
+    Then the response MUST contain at most 5 items
+```
+
 ---
 
 ## 4. Non-Functional Requirements Detail
@@ -5891,6 +6020,10 @@ As defined in the source presentation, the implementation follows three phases:
 <!-- CHANGED: Added phase mapping for FR-119 (fleet source reconciliation) and FR-120 (registration drift detection) -->
 
 **Agent Fleet Source Reconciliation:** FR-119 extends the Phase 1 "agent fleet list" scope (FR-012 through FR-015): the fleet list and global search union the Verifier and Registrar agent UUID lists, tag each row's source, and surface Registrar-only agents as unmanaged registrations behind an off-by-default filter chip. It introduces no new screens — an unmanaged state/badge and one filter chip on the existing Agent Fleet view, plus a `source` filter on the existing `GET /api/agents` and `GET /api/agents/search` endpoints — and reuses the existing read-only Registrar agent list, so no Keylime change is required (NFR-003). FR-120 extends the Phase 2 "alert notifications" scope alongside FR-101: the same NFR-020 reconciliation sweep reports one-source UUIDs as info-level notifications plus audit entries, never as critical alerts.
+
+<!-- CHANGED: Added phase mapping for FR-121 and FR-122 (paginated correlated incident list) -->
+
+**Paginated Correlated Incident List:** FR-121 and FR-122 extend the Phase 2 "attestation analytics" scope (FR-026 through FR-028): the correlated incident list on the Attestations view moves from an unbounded list to a paginated list with an entries-per-page selector, and the incident list endpoint gains server-side `page`/`page_size` parameters, mirroring the Attestation Analytics pagination schemes for failures (FR-111, FR-112) and alerts (FR-117, FR-118). They introduce no new screens — pagination controls on the existing Attestation Analytics view/incident list and pagination parameters on the existing `GET /api/attestations/incidents` endpoint — and are motivated by Attestations page load time growing with the total incident count.
 
 **Trace:** Implementation Roadmap
 

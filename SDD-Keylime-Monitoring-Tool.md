@@ -319,7 +319,7 @@ keylime-webtool-frontend/src/
 +-- pages/
     +-- Dashboard/             Fleet overview with KPIs, charts, fallback KPIs (FR-001)
     +-- Agents/                Agent list with error state, detail with timeline (FR-012..FR-023)
-    +-- Attestations/          Attestation analytics (FR-024..FR-032); hourly volume chart vertically centered in its panel below the panel title (FR-024); Failed/Timed Out KPI cards as in-page result filters (FR-110) with "Show All" reset button (FR-113); single unified paginated Failures list with entries-per-page selector (FR-111, FR-114) served solely by GET /api/attestations/failures — the view MUST NOT fetch GET /api/attestations
+    +-- Attestations/          Attestation analytics (FR-024..FR-032); hourly volume chart vertically centered in its panel below the panel title (FR-024); Failed/Timed Out KPI cards as in-page result filters (FR-110) with "Show All" reset button (FR-113); single unified paginated Failures list with entries-per-page selector (FR-111, FR-114) served solely by GET /api/attestations/failures — the view MUST NOT fetch GET /api/attestations; paginated correlated incident list with entries-per-page selector (FR-121) served page by page by GET /api/attestations/incidents (FR-122)
     +-- Policies/              Policy management with linked agent counts (FR-033..FR-038)
     +-- Certificates/          Certificate lifecycle (FR-050..FR-053)
     +-- Alerts/                Alert dashboard (FR-047..FR-049); paginated alert list with entries-per-page selector (FR-117) served page by page by GET /api/alerts (FR-118)
@@ -333,6 +333,8 @@ keylime-webtool-frontend/src/
 <!-- CHANGED: FR-114 — Attestations/ renders a single unified Failures list (FR-114) served solely by GET /api/attestations/failures (FR-112), replacing the former failure categorization list and the unbounded stored-records list, which the view MUST NOT fetch -->
 
 <!-- CHANGED: FR-117/FR-118 — Alerts/ renders the alert list paginated with an entries-per-page selector (5/10/25/50/100, default 5), served page by page by GET /api/alerts; the view MUST NOT fetch an unbounded alert list -->
+
+<!-- CHANGED: FR-121/FR-122 — Attestations/ renders the correlated incident list paginated with an entries-per-page selector (5/10/25/50/100, default 5), served page by page by GET /api/attestations/incidents; the view MUST NOT fetch an unbounded incident list -->
 
 **Trace:** Implementation -- `keylime-webtool-frontend/src/`
 
@@ -684,6 +686,27 @@ Each stage includes `duration_ms` (null if not reached).
 | Topological | `Topological` | Failures grouped by subnet or verifier |
 | Policy-linked | `PolicyLinked` | Failures matching a recent policy update |
 
+**Correlated Incident (FR-026, FR-027):** A correlated incident groups one or more attestation failures sharing a correlation dimension. Each incident is derived from the attestation history; no separate Keylime incident API exists.
+
+| Field | Type | Description | SRS Trace |
+|-------|------|-------------|-----------|
+| `id` | UUID | Incident identifier (deterministic UUID v5 from correlation key) | FR-026 |
+| `correlation_type` | CorrelationType | One of the four correlation dimensions above | FR-026 |
+| `severity` | string | Highest severity among grouped failures (FR-025 taxonomy) | FR-027 |
+| `affected_agents` | string[] | Agent IDs grouped in this incident | FR-026 |
+| `failure_type` | FailureType | Common failure category of the grouped failures (FR-025) | FR-026 |
+| `created_at` | datetime | Time the incident was first detected | FR-026 |
+| `updated_at` | datetime | Time the incident was last updated with a new failure | FR-026 |
+| `failure_count` | integer | Number of failures grouped in the incident | FR-026 |
+| `root_cause` | string? | Suggested root cause referencing the triggering change | FR-027 |
+| `recommended_action` | string? | Actionable recommendation (e.g., rollback, renew) | FR-027 |
+| `audit_link` | string? | Audit log entry ID of the triggering change | FR-027 |
+| `status` | string | Incident lifecycle (e.g., `open` \| `resolved`) | FR-028 |
+
+Incidents are ordered newest-first by `created_at` for pagination (FR-122), with a deterministic secondary ordering (`id` ascending) so page boundaries are deterministic.
+
+<!-- CHANGED: Added Correlated Incident model fields and ordering for FR-121/FR-122 pagination -->
+
 **Trace:** Implementation -- `keylime-webtool-backend/src/models/attestation.rs`
 
 #### 3.3.7 Policy Data Model
@@ -817,7 +840,7 @@ pub trait AttestationRepository: Send + Sync {
     async fn query_timeline(&self, range: TimeRange) -> Result<Vec<TimelineBucket>>;
     async fn get_pipeline(&self, agent_id: Uuid) -> Result<Vec<PipelineStage>>;
     async fn list_failures(&self, filter: FailureFilter) -> Result<PaginatedResponse<AttestationFailure>>;
-    async fn correlate_incidents(&self) -> Result<Vec<Incident>>;
+    async fn correlate_incidents(&self, filter: IncidentFilter) -> Result<PaginatedResponse<Incident>>;
     async fn get_incident(&self, id: Uuid) -> Result<Option<Incident>>;
 }
 ```
@@ -831,6 +854,10 @@ pub trait AttestationRepository: Send + Sync {
 <!-- CHANGED: FR-118 — AlertFilter carries the requested page/page_size so AlertRepository::list performs server-side pagination for the Alert Center alert list; the trait signature is unchanged (list already returns PaginatedResponse<Alert>) -->
 
 `AlertFilter` carries the requested `page`/`page_size` and the alert filters (severity, type, state — FR-047, FR-085), so `AlertRepository::list` performs server-side pagination (FR-118): implementations MUST cap `page_size` (default maximum: 100) and MUST return an empty page — not an error — for pages beyond `total_pages`. The handler exposes no unbounded full-list mode; the response always uses the `PaginatedResponse` wrapper (3.4.2). `list` is the sole backing query for the Alert Center alert list (FR-117): implementations MUST order entries by `created_timestamp` descending (newest first) with a deterministic secondary ordering (`id` ascending) so page boundaries are deterministic across pages, and MUST count individual matching alerts in `total_items`/`total_pages`.
+
+<!-- CHANGED: FR-122 — IncidentFilter carries the requested page/page_size so AttestationRepository::correlate_incidents performs server-side pagination for the correlated incident list; the former unbounded Vec<Incident> return is removed -->
+
+`IncidentFilter` carries the requested `page`/`page_size` and the incident filters (correlation type per FR-026), so `AttestationRepository::correlate_incidents` performs server-side pagination (FR-122): implementations MUST cap `page_size` (default maximum: 100) and MUST return an empty page — not an error — for pages beyond `total_pages`. The handler exposes no unbounded full-list mode; the response always uses the `PaginatedResponse` wrapper (3.4.2). `correlate_incidents` is the sole backing query for the Attestation Analytics correlated incident list (FR-121): implementations MUST order entries by `created_at` descending (newest first) with a deterministic secondary ordering (`id` ascending) so page boundaries are deterministic across pages, and MUST count individual matching incidents in `total_items`/`total_pages`.
 
 ```rust
 #[async_trait]
@@ -973,6 +1000,10 @@ All list endpoints use a standard pagination wrapper inside `data`:
 
 **Alert Center List Contract (FR-117):** `GET /api/alerts` returns `PaginatedResponse<Alert>` (`items`, `page`, `page_size`, `total_items`, `total_pages`) and is the sole data source for the Alert Center view's alert list. The `Alert` item schema (3.3.4) is unchanged — no fields were added for FR-117/FR-118. Entries are ordered newest-first by `created_timestamp` with a deterministic tie-break; `page` defaults to 1 and `page_size` to 5 (aligned with the FR-117 selector default), with a configurable cap (default maximum: 100) per FR-118.
 
+<!-- CHANGED: FR-121/FR-122 — the Attestations view correlated incident list consumes PaginatedResponse<Incident> from GET /api/attestations/incidents; the Incident item schema (3.3.6) is unchanged -->
+
+**Correlated Incident List Contract (FR-121):** `GET /api/attestations/incidents` returns `PaginatedResponse<Incident>` (`items`, `page`, `page_size`, `total_items`, `total_pages`) and is the sole data source for the Attestation Analytics view's correlated incident list. The `Incident` item schema (3.3.6) is unchanged — no fields were added for FR-121/FR-122. Entries are ordered newest-first by `created_at` with a deterministic secondary ordering (`id` ascending); `page` defaults to 1 and `page_size` to 5 (aligned with the FR-121 selector default), with a configurable cap (default maximum: 100) per FR-122.
+
 **Trace:** Implementation -- `keylime-webtool-backend/src/api/response.rs`, `keylime-webtool-frontend/src/types/index.ts`
 
 #### 3.4.3 REST API Route Hierarchy
@@ -1005,7 +1036,7 @@ All list endpoints use a standard pagination wrapper inside `data`:
 |   +-- GET /summary             Attestation KPIs (FR-024)
 |   +-- GET /timeline            Hourly timeline (FR-024)
 |   +-- GET /failures            Unified Failures list (FR-114): former failure categorization entries, server-side paginated via page/page_size and composable result filter, ordered newest-first by timestamp (FR-025, FR-110, FR-112, FR-114)
-|   +-- GET /incidents           Correlated incidents (FR-026)
+|   +-- GET /incidents           Correlated incidents, paginated + filtered (FR-026, FR-121, FR-122)
 |   +-- GET /incidents/:id       Incident detail (FR-027)
 |   +-- POST /incidents/:id/rollback  Policy rollback (FR-028)
 |   +-- GET /pipeline/:agent_id  Verification pipeline (FR-030)
@@ -1075,6 +1106,10 @@ All list endpoints use a standard pagination wrapper inside `data`:
 <!-- CHANGED: FR-119 agent list/search union and source filter -->
 
 **Agent List Union and `source` Filter (FR-119):** `GET /api/agents` and `GET /api/agents/search` union the Verifier and Registrar agent UUID lists (Registrar read-only pass-through, never written) and tag every summary's `source` as `verifier`, `registrar`, or `both`. Both endpoints accept the `source` query parameter (`verifier`, `registrar`, `both`; comma-separated for multiple values): `verifier` matches rows tagged `verifier` or `both`, `registrar` matches rows tagged `registrar` or `both`, and `both` matches only rows present in both lists. When omitted, `source` defaults to `verifier`, so Registrar-only rows are excluded from the default view and from `total_items`/`total_pages`; the filter is applied before pagination. The frontend unmanaged filter chip (off by default) adds `registrar` to the requested sources. If the Registrar list cannot be fetched, the endpoints serve the Verifier list, rows are tagged only `verifier`, and the frontend shows a staleness/error indicator while disabling the chip (NFR-016).
+
+<!-- CHANGED: FR-121/FR-122 — GET /api/attestations/incidents is paginated with page/page_size and is the sole data source for the Attestations view correlated incident list -->
+
+**Correlated Incident Endpoint Note (FR-121/FR-122):** `GET /api/attestations/incidents` is paginated (`page`/`page_size`/`correlation_type` parameters; `PaginatedResponse<Incident>` wrapper per 3.4.2, ordered newest-first by `created_at` per 3.3.6). The view MUST NOT fetch an unbounded incident list; the handler exposes no unbounded mode and always returns the paginated wrapper per 3.3.11 and 3.4.2.
 
 <!-- CHANGED: Added /metrics endpoint for FR-063 Prometheus scrape -->
 
@@ -1789,6 +1824,7 @@ Maximum 5 parallel concurrent log fetches to the Verifier API, enforced via Toki
 | Background `tokio::spawn` task for observations | Decouples attestation recording from frontend requests; ensures timeline data is continuous even when no user is viewing the dashboard; reuses `record_agent_observations()` to guarantee identical logic in both paths; 30s interval aligns with NFR-007 polling cadence and dedup tracker window | FR-087, NFR-007, NFR-020 |
 | No `AgentRepository` — agents excluded from repository pattern | Agents are Keylime-owned data observed via pass-through proxy; all operations (list, detail, actions, bulk) forward to Verifier/Registrar APIs and cache responses (10s TTL). Keeping agents out of the repository layer preserves graceful degradation (NFR-016): agent listings work even when the webtool DB is down. `agent_id` in attestation/alert records is a bare UUID reference, not a foreign key requiring local agent persistence | FR-012, NFR-016 |
 | No "Source" column; unmanaged badge + opt-in filter chip | A Source column on every row would add noise for the common case where an agent exists in both sources; Registrar-only agents are exceptional and self-explanatory once badged. A distinct unmanaged state plus warning indicator makes them recognizable, and an off-by-default chip keeps the default fleet view identical to FR-012 while making the union discoverable on demand. The backend still tags every row's `source` so the chip composes with server-side filtering and pagination | FR-119 |
+| Server-side pagination of the correlated incident list | The Attestations view previously loaded every correlated incident before rendering; bounding each response to a single page keeps initial load time constant as incident volume grows, and reuses the FR-111/FR-112 and FR-117/FR-118 list pagination interaction pattern (entries-per-page selector 5/10/25/50/100 defaulting to 5, First/Previous/Next/Last navigation, "Showing X-Y of Z" footer, URL deep links) so the three lists behave identically; the standard `PaginatedResponse` wrapper and the existing `AttestationRepository::correlate_incidents` trait method are reused with a paginated signature (IncidentFilter) and no new service or endpoint, and pagination composes with correlation-type filters | FR-121, FR-122 |
 
 <!-- CHANGED: Added 7 repository abstraction design rationale entries -->
 <!-- CHANGED: Added 4 Cockpit plugin design rationale entries -->
@@ -1899,7 +1935,7 @@ Status records implementation, not verification: a requirement is *verified* onl
 | FR-023 | 3.2.2, 3.4.3 | Agent detail `CertsTab` links to certificate detail; PCR rows are static with no PCR-to-IMA navigation | Partial |
 | FR-024 | 3.2.2, 3.3.11, 3.4.3, 3.7.1 | `AttestationRepository` trait, `FallbackAttestationRepository`, timeline algorithm; overview now includes the unified Failures list (FR-114) instead of a separate "top failing agents" ranked list; `Attestations.tsx`: hourly volume chart (including legend) and its empty-state placeholder vertically centered in the panel below the "Hourly Volume" title (title stays at top) when the panel is taller than the chart content — layout-only flex centering, no data, series-filtering (FR-110), or backend change | Implemented |
 | FR-025 | 3.3.4, 3.4.3 | Alert types and severity; categorized failure entries are rendered in the unified Failures list (FR-114) via `GET /api/attestations/failures` | Implemented |
-| FR-026 | 3.3.6 | Failure correlation types | Partial |
+| FR-026 | 3.3.6, 3.4.3 | Failure correlation types (3.3.6) and `Incident` model (3.3.6); correlated incident list rendered paginated (FR-121) and served page by page by the paginated incident list API (FR-122) via `GET /api/attestations/incidents` | Partial |
 | FR-027 | 3.3.4, 3.4.3 | `root_cause` / `suggested_root_cause` schema and incident handlers returning not implemented; no root-cause generation | Partial |
 | FR-028 | 3.4.3 | `POST /api/attestations/incidents/:id/rollback` stub; standalone policy rollback exists but is not wired from the incident view | Partial |
 | FR-029 | 3.4.3 | `GET /api/attestations/push-mode` | Implemented |
@@ -1996,6 +2032,10 @@ Status records implementation, not verification: a requirement is *verified* onl
 | FR-118 | 3.3.11, 3.4.2, 3.4.3 | `GET /api/alerts` accepts `page`/`page_size` query parameters (`page` defaults to 1, `page_size` to 5, aligned with the FR-117 selector default) composing with the severity/type/state filters; `AlertFilter` carries pagination state through `AlertRepository::list`; responses use the `PaginatedResponse<Alert>` wrapper; `page_size` capped at a configurable maximum (default 100), values below 1 rejected with 400, pages beyond `total_pages` return empty items with correct totals; ordered newest-first by `created_timestamp` with deterministic tie-break; sole data source for the Alert Center list (FR-117) with the `Alert` item schema unchanged | Implemented |
 | FR-119 | 3.3.2, 3.4.3 | Agent summary `source` tag (`verifier`/`registrar`/`both`) and unmanaged presentation state; `GET /api/agents` and `GET /api/agents/search` union the Verifier + Registrar UUID lists with the `source` filter applied before pagination (default `verifier`, chip adds `registrar`); Registrar list read-only pass-through (NFR-003); Registrar failure degrades to the Verifier list with a staleness indicator and disabled chip (NFR-016) | Not implemented |
 | FR-120 | 3.5.4 | Reconciliation-sweep registration-drift extension: UUIDs present in only one of the Verifier/Registrar lists produce one info-level notification (FR-096) plus an audit entry (FR-042) per drift episode; never a critical alert; resolution audited | Not implemented |
+| FR-121 | 3.2.2, 3.4.2 | `Attestations.tsx` correlated incident list rendered server-side paginated (FR-122): entries-per-page selector (5/10/25/50/100, default 5), First/Previous/Next/Last navigation, "Showing X-Y of Z incidents \| Page N of M" footer, reset to page 1 on filter change, incident detail links (FR-027/FR-028) available on every page, `?page=`/`?page_size=` query parameters for deep links | Not implemented |
+| FR-122 | 3.3.6, 3.3.11, 3.4.2, 3.4.3 | `GET /api/attestations/incidents` accepts `page`/`page_size`/`correlation_type` query parameters (`page` defaults to 1, `page_size` to 5, aligned with the FR-121 selector default) composing with correlation filters; `IncidentFilter` carries pagination state through `AttestationRepository::correlate_incidents`; responses use the `PaginatedResponse<Incident>` wrapper; `page_size` capped at a configurable maximum (default 100), values below 1 rejected with 400, pages beyond `total_pages` return empty items with correct totals; ordered newest-first by `created_at` with deterministic tie-break; sole data source for the correlated incident list (FR-121) with the `Incident` item schema unchanged (3.3.6) | Not implemented |
+<!-- CHANGED: Added FR-121 and FR-122 rows for paginated correlated incident list — the incident list on the Attestations view is paginated with an entries-per-page selector and served page by page by the incident list API, mirroring the FR-111/FR-112 failure-list and FR-117/FR-118 alert-list pagination schemes; FR-026 row amended to reference the paginated list -->
+
 <!-- CHANGED: Added FR-119 and FR-120 rows for fleet source reconciliation and registration drift detection -->
 <!-- CHANGED: Added FR-115 row for unified alert generation and deduplication; also added previously missing FR-048/FR-049 traceability rows -->
 
