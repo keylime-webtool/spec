@@ -300,8 +300,8 @@ keylime-webtool-frontend/src/
 |   +-- common/
 |       +-- DataTable.tsx      Generic sortable, selectable table
 |       +-- KpiCard.tsx        Metric card with variant styling, optional drill-down link (FR-084), optional in-page filter toggle mode (FR-110)
-|       +-- StatusBadge.tsx    Color-coded status label
-|       +-- AgentStateChart.tsx  Recharts pie chart for agent states
+|       +-- StatusBadge.tsx    Color-coded status label sourcing FR-123 palette tokens (red/orange/brown/black per alert type) with icon+label per NFR-014; severity modulation via solid/warning-ghost variants
+|       +-- AgentStateChart.tsx  Recharts pie chart for agent states (FR-085 By Type/Severity colors from FR-123)
 +-- hooks/
 |   +-- useAuth.ts             Authentication hook (wraps authStore)
 |   +-- useWebSocket.ts        WebSocket hook with reconnection
@@ -573,17 +573,64 @@ The backend deserializer accepts both shapes transparently, enabling a single me
 
 **Alert Types:**
 
-| Type | Identifier | Description |
-|------|-----------|-------------|
-| Attestation Failure | `attestation_failure` | Quote verification or policy check failure |
-| Certificate Expiry | `cert_expiry` | Certificate approaching or past expiry |
-| Policy Violation | `policy_violation` | IMA or measured boot policy violation |
-| PCR Change | `pcr_change` | Unexpected PCR value change detected |
-| Service Down | `service_down` | Backend service unreachable |
-| Rate Limit | `rate_limit` | Rate limiting threshold exceeded |
-| Clock Skew | `clock_skew` | Time drift between agent and verifier |
-| Agent Unresponsive | `agent_unresponsive` | Agent unreachable, timed out, or silent (comm_error / TIMEOUT 103) (FR-098, FR-115) |
-| Threshold Breach | `threshold_breach` | Fleet-scoped FR-011 threshold breach (success rate, latency, 24h revocation count) (FR-011, FR-115) |
+| Type | Identifier | Description | Light Theme Token | Dark Theme Token |
+|------|-----------|-------------|-------------------|------------------|
+| Attestation Failure | `attestation_failure` | Quote verification or policy check failure | Crimson #C9190B (white text) | Light Coral #F26B6B (dark text) |
+| Certificate Expiry | `cert_expiry` | Certificate approaching or past expiry | Dark Amber Brown #7A5A00 (white text) | Light Amber #E8C24A (dark text) |
+| Policy Violation | `policy_violation` | IMA or measured boot policy violation | Saddle Brown #8B4513 (white text) | Tan #D8A67D (dark text) |
+| PCR Change | `pcr_change` | Unexpected PCR value change detected | Burnt Orange #C46100 (white text) | Light Orange #F4A55A (dark text) |
+| Service Down | `service_down` | Backend service unreachable | Jet Black #1A1A1A (white text) | Cool Grey #C1C4C8 (dark text) |
+| Rate Limit | `rate_limit` | Rate limiting threshold exceeded | Coffee Brown #6B3A2A (white text) | Muted Cocoa #C69C85 (dark text) |
+| Clock Skew | `clock_skew` | Time drift between agent and verifier | Taupe Brown #8A6B4A (white text) | Pale Taupe #D6C4A8 (dark text) |
+| Agent Unresponsive | `agent_unresponsive` | Agent unreachable, timed out, or silent (comm_error / TIMEOUT 103) (FR-098, FR-115) | Slate Grey #3C3F42 (white text) | Medium Grey #A8AAAC (dark text) |
+| Threshold Breach | `threshold_breach` | Fleet-scoped FR-011 threshold breach (success rate, latency, 24h revocation count) (FR-011, FR-115) | Copper Orange #A85A00 (white text) | Light Copper #E8A75A (dark text) |
+
+<!-- CHANGED: Added differentiated alarm color tokens per FR-123 — each alert type now has distinct light/dark theme tokens spanning red, orange, brown, and black/grey tones; saturated red reserved for attestation_failure only -->
+
+#### 3.3.4.1 Alert Type Color Tokens (FR-123)
+
+The frontend implements the FR-123 palette as CSS variables and the Cockpit plugin reuses them via PatternFly 6 CSS variables (NFR-026):
+
+```css
+:root, [data-theme="light"] {
+  --alert-attestation-failure: #C9190B;
+  --alert-cert-expiry: #7A5A00;
+  --alert-policy-violation: #8B4513;
+  --alert-pcr-change: #C46100;
+  --alert-service-down: #1A1A1A;
+  --alert-rate-limit: #6B3A2A;
+  --alert-clock-skew: #8A6B4A;
+  --alert-agent-unresponsive: #3C3F42;
+  --alert-threshold-breach: #A85A00;
+  /* severity modulation */
+  --alert-severity-critical: solid;   /* full saturation */
+  --alert-severity-warning: 85%;      /* desaturated with 2px border */
+  --alert-severity-info: ghost;       /* transparent fill, 2px border */
+}
+[data-theme="dark"] {
+  --alert-attestation-failure: #F26B6B;
+  --alert-cert-expiry: #E8C24A;
+  --alert-policy-violation: #D8A67D;
+  --alert-pcr-change: #F4A55A;
+  --alert-service-down: #C1C4C8;
+  --alert-rate-limit: #C69C85;
+  --alert-clock-skew: #D6C4A8;
+  --alert-agent-unresponsive: #A8AAAC;
+  --alert-threshold-breach: #E8A75A;
+}
+```
+
+**Severity Modulation Rules:**
+
+| Severity | Visual Treatment | Example (Light) |
+|----------|----------------|-----------------|
+| `critical` | Solid fill at base hue, white text, no border | attestation_failure #C9190B solid |
+| `warning` | 85% fill saturation + 2px solid border of base hue | pcr_change #C46100 85% + border |
+| `info` | Ghost: transparent fill, 2px border, colored text/icon | agent_unresponsive #3C3F42 outlined |
+
+**Non-Color Cue Requirement (NFR-014):** Every `StatusBadge` and pie-chart segment MUST render both the color token and a text label plus a distinct icon per type (e.g., attestation_failure = shield-exclamation, service_down = plug-disconnected/black, pcr_change = measurement-ruler/orange). The `StatusBadge.tsx` component (`src/components/common/StatusBadge.tsx`) maps `alert.type` → token → `backgroundColor` and selects the icon from PatternFly 6 icon set.
+
+**Trace:** SRS FR-123; Implementation -- `keylime-webtool-frontend/src/components/common/StatusBadge.tsx`, `keylime-webtool-frontend/src/index.css`
 
 **Alert Generation (FR-115):** All alert creation flows through one generation service (`services/alert_generation.rs`) invoked by the notification pipeline (3.5.5), the background observation task (3.5.4), threshold evaluation, and domain monitors. Each invocation carries a normalized trigger (alert type, severity, dedup key, affected agents, source). Dedup keys are scope-qualified: `agent:{agent_id}:{alert_type}` for agent conditions (additionally suffixed with the FR-025 failure category when known), `fleet:threshold:{rule}` for FR-011 fleet thresholds, and `{entity}:{condition}` for domain conditions (FR-046 services, FR-051 certificates). The service looks up an active alert by dedup key; on a hit it increments `occurrence_count`, advances `last_seen_timestamp`, and raises severity to the higher of the two (ordering `critical` > `warning` > `info`) without touching lifecycle state, assignee, or notes. When a notification trigger carries no categorizable FR-025 category, the lookup MUST fall back to the active same-agent `attestation_failure`/`policy_violation` alert so notification and polling signals for one failure merge. Threshold evaluation runs inside the observation cycle over the FR-001 fleet snapshot and per-agent consecutive counters (FR-011), making threshold alerts edge-triggered via the same dedup mechanism. Severity from the polling path is mapped from the FR-025 category severity (Critical/High/Unknown→`critical`, Medium→`warning`, Low→`info`); the notification path uses the FR-098 `severity_label` mapping (3.3.9).
 
@@ -1628,8 +1675,8 @@ The frontend derives attestation KPIs from agent state data when no attestation 
 | KPI | Computation | Color |
 |-----|------------|-------|
 | Total Agents | `paginated_response.total_items` or `agents.length` | — |
-| Failed Attestations | Count of agents in `failed`, `invalid_quote`, `tenant_failed` (pull) or `fail` (push) state | Red |
-| Timed-Out Attestations | Count of agents in `timeout` (push) state | Orange |
+| Failed Attestations | Count of agents in `failed`, `invalid_quote`, `tenant_failed` (pull) or `fail` (push) state | Crimson #C9190B per FR-123 `attestation_failure` |
+| Timed-Out Attestations | Count of agents in `timeout` (push) state | Burnt Orange #C46100 per FR-123 `agent_unresponsive` |
 | Success Rate | `((total - failed - timed_out) / total) * 100` | — |
 | Urgent Alerts | From `GET /api/alerts/summary` -> `critical + warnings` count; subtitle shows per-severity breakdown (e.g., "2 critical, 2 warnings") | — |
 | Alert Center: Critical | From `GET /api/alerts/summary` -> `critical` (all states) | — |
@@ -1825,6 +1872,9 @@ Maximum 5 parallel concurrent log fetches to the Verifier API, enforced via Toki
 | No `AgentRepository` — agents excluded from repository pattern | Agents are Keylime-owned data observed via pass-through proxy; all operations (list, detail, actions, bulk) forward to Verifier/Registrar APIs and cache responses (10s TTL). Keeping agents out of the repository layer preserves graceful degradation (NFR-016): agent listings work even when the webtool DB is down. `agent_id` in attestation/alert records is a bare UUID reference, not a foreign key requiring local agent persistence | FR-012, NFR-016 |
 | No "Source" column; unmanaged badge + opt-in filter chip | A Source column on every row would add noise for the common case where an agent exists in both sources; Registrar-only agents are exceptional and self-explanatory once badged. A distinct unmanaged state plus warning indicator makes them recognizable, and an off-by-default chip keeps the default fleet view identical to FR-012 while making the union discoverable on demand. The backend still tags every row's `source` so the chip composes with server-side filtering and pagination | FR-119 |
 | Server-side pagination of the correlated incident list | The Attestations view previously loaded every correlated incident before rendering; bounding each response to a single page keeps initial load time constant as incident volume grows, and reuses the FR-111/FR-112 and FR-117/FR-118 list pagination interaction pattern (entries-per-page selector 5/10/25/50/100 defaulting to 5, First/Previous/Next/Last navigation, "Showing X-Y of Z" footer, URL deep links) so the three lists behave identically; the standard `PaginatedResponse` wrapper and the existing `AttestationRepository::correlate_incidents` trait method are reused with a paginated signature (IncidentFilter) and no new service or endpoint, and pagination composes with correlation-type filters | FR-121, FR-122 |
+| Differentiated alarm palette (red/orange/brown/black) | Uniform red for every alarm forced operators to read text to distinguish Service Down from Attestation Failure; assigning a distinct hue per alert type — crimson for integrity breach, burnt/copper orange for measurement/time anomalies, saddle/coffee/taupe brown for policy/configuration drift, and jet-black/slate-grey for infrastructure absence — gives instant pre-attentive recognition, reduces cognitive load, and preserves saturated red only for the most critical integrity failure; light/dark theme tokens maintain WCAG 2.1 AA contrast (≥4.5:1) with severity modulation (solid/warning-ghost) keeping type hue constant, while non-color cues (icon+label per NFR-014) guarantee colorblind accessibility; tokens are CSS variables reused by both SPA and Cockpit PatternFly 6, so no backend change and no ad-hoc hex values are introduced | FR-123, NFR-014, NFR-026 |
+
+<!-- CHANGED: Added differentiated alarm palette design rationale — distinct hues per alert type with orange/brown/black tones, WCAG AA, severity modulation, and PatternFly 6 reuse -->
 
 <!-- CHANGED: Added 7 repository abstraction design rationale entries -->
 <!-- CHANGED: Added 4 Cockpit plugin design rationale entries -->
@@ -2034,6 +2084,10 @@ Status records implementation, not verification: a requirement is *verified* onl
 | FR-120 | 3.5.4 | Reconciliation-sweep registration-drift extension: UUIDs present in only one of the Verifier/Registrar lists produce one info-level notification (FR-096) plus an audit entry (FR-042) per drift episode; never a critical alert; resolution audited | Not implemented |
 | FR-121 | 3.2.2, 3.4.2 | `Attestations.tsx` correlated incident list rendered server-side paginated (FR-122): entries-per-page selector (5/10/25/50/100, default 5), First/Previous/Next/Last navigation, "Showing X-Y of Z incidents \| Page N of M" footer, reset to page 1 on filter change, incident detail links (FR-027/FR-028) available on every page, `?page=`/`?page_size=` query parameters for deep links | Not implemented |
 | FR-122 | 3.3.6, 3.3.11, 3.4.2, 3.4.3 | `GET /api/attestations/incidents` accepts `page`/`page_size`/`correlation_type` query parameters (`page` defaults to 1, `page_size` to 5, aligned with the FR-121 selector default) composing with correlation filters; `IncidentFilter` carries pagination state through `AttestationRepository::correlate_incidents`; responses use the `PaginatedResponse<Incident>` wrapper; `page_size` capped at a configurable maximum (default 100), values below 1 rejected with 400, pages beyond `total_pages` return empty items with correct totals; ordered newest-first by `created_at` with deterministic tie-break; sole data source for the correlated incident list (FR-121) with the `Incident` item schema unchanged (3.3.6) | Not implemented |
+| FR-123 | 3.2.2, 3.3.4, 3.3.4.1, 3.7.2, 4 | Alert type color tokens as CSS variables (light/dark) with WCAG AA contrast; `StatusBadge.tsx` and `AgentStateChart.tsx` sourcing FR-123 palette (red reserved for attestation_failure, orange/brown/black-grey for others) with severity modulation (solid/warning-ghost) and icon+label per NFR-014; "By Type" pie chart per-type hues, "By Severity" severity-modulated variants, topology DOWN/HIGH LOAD/TIMEOUT tokens, KPI fallback colors | Not implemented |
+
+<!-- CHANGED: Added FR-123 row for differentiated alarm color palette — alert types use distinct hues spanning red, orange, brown, and black/grey tones (light/dark tokens as CSS variables with WCAG AA contrast and non-color cues), sourced consistently by badges, pie charts, topology nodes, and KPI cards; FR-085, FR-057, FR-086, and 3.2.2/3.3.4/3.7.2 rows amended to reference the palette -->
+
 <!-- CHANGED: Added FR-121 and FR-122 rows for paginated correlated incident list — the incident list on the Attestations view is paginated with an entries-per-page selector and served page by page by the incident list API, mirroring the FR-111/FR-112 failure-list and FR-117/FR-118 alert-list pagination schemes; FR-026 row amended to reference the paginated list -->
 
 <!-- CHANGED: Added FR-119 and FR-120 rows for fleet source reconciliation and registration drift detection -->
