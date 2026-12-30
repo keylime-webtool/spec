@@ -860,16 +860,18 @@ The single-record `read_at` field is updated via a collection-level bulk operati
 | Concern | Design |
 |---------|--------|
 | Frontend panel | `NotificationPanel.tsx` renders each `IngestedKeylimeNotification` row with a `Checkbox` (PatternFly 6, Cockpit plugin reuses `Checkbox`/`Toolbar`), a header checkbox with tri-state (unchecked / indeterminate / checked), and a bulk action bar (`Mark selected as read` + `Mark all as read`) that appears when selection is non-empty. Selection is local React state (`Set<UUID>`) scoped to the active filter; header `checked` means "all filtered unread selected across all pages". Deselecting one row while header is checked transitions header to indeterminate. Panel close or filter change clears selection. |
-| Request shape | `PUT /api/alerts/notifications/read` with JSON body `BulkMarkReadRequest` (either `ids` non-empty UUID array or `all` true with optional `filter` scoped to the panel filter). Exactly one targeting mode MUST be present; supplying both or neither is `400`. `filter` fields are `severity`, `keylime_type`, `agent_id` matching `GET /notifications` query semantics and are only valid with `all` true; the handler scopes the target to that filtered unread set. |
+| Request shape | `PUT /api/alerts/notifications/read` with JSON body `BulkMarkReadRequest` as a discriminated union `{ ids: string[] } \| { all: true, filter?: NotificationFilter }` (SDD 3.4.3): `ids` is a non-empty array of notification UUID strings, `all` is `true` when present and defaults to `false` when absent so an `ids`-only payload validates (backend tolerant `#[serde(default)]`). Exactly one variant MUST be present; supplying both `ids` and `all:true` or neither is `400 Bad Request`. `filter` is only valid with `all:true` (otherwise `400`). Unknown JSON fields are `400` via `#[serde(deny_unknown_fields)]`. `NotificationFilter` fields are `severity` (`info\|warning\|critical`), `keylime_type` (`revocation\|comm_error`), and `agent_id` as `string` (UUID string when present) matching `GET /api/alerts/notifications?agent_id=` query-param semantics. Example payloads: `{"ids":["uuid-1"]}` and `{"all":true,"filter":{"severity":"critical"}}`. |
 | Response shape | `{ updated: integer, already_read: integer }` where `updated` counts rows whose `read_at` transitioned from null to now, `already_read` counts rows already read. `updated + already_read` equals requested or filtered target size. |
-| Idempotency | Handler calls `NotificationRepository::bulk_mark_read`; re-marking an already-read row is a no-op counted in `already_read` without error. Validation and empty-target checks happen before any write. |
-| RBAC | Handler requires `Operator` or `Admin` (`require_write`, SR-003) — homogeneous with single `PUT /notifications/:id/read` and alert lifecycle (`Operator+`); `Viewer` (including anonymous Viewer when `anonymous_viewer=true`) receives `403 Forbidden` and the frontend disables/hides checkboxes and bulk bar for `Viewer`. No audit entry is emitted. |
-| Realtime | After commit, handler publishes the calling user's new unread count on the `notifications` WebSocket channel (FR-100) so the bell badge decrements without polling; the severity threshold `hot_apply` does not gate the response. |
+| Idempotency | Handler calls `NotificationRepository::bulk_mark_read`; re-marking an already-read row is a no-op counted in `already_read` without error. Validation (exactly one variant, empty `ids` → `400`, unknown fields → `400`, `filter` only with `all:true`) and empty-target checks happen before any write. |
+| RBAC | Handler requires `Operator` or `Admin` via `require_write` (SR-003) — homogeneous with single `PUT /notifications/:id/read` and alert lifecycle (`Operator+`); `Viewer` (including anonymous Viewer when `anonymous_viewer=true`) receives `403 Forbidden` and the frontend disables/hides checkboxes and bulk bar for `Viewer`. No audit entry is emitted. |
+| Realtime | After commit, handler publishes `{"type":"notifications.unread_count","data":{"unread_count":N}}` on the `notifications` WebSocket channel (FR-100, SDD 3.4.3/3.4.4) so the bell badge decrements without polling; the severity threshold `hot_apply` does not gate the response. |
 | Pagination semantics | `all:true` without filter targets every unread notification for the caller; with filter it targets the caller's unread set matching that filter, independent of pagination page/size. The frontend computes header `checked` from `total_items` of the filtered unread count (obtained via `GET /notifications?read=false&filter=...` or the existing unread count endpoint), not just the visible page. |
 | Direct Mode | No design element: Direct Mode (3.5.6) gates the entire notification store (FR-106), so the panel and bulk endpoint are not reachable. |
 | Accessibility | Checkboxes expose `aria-label="Select notification {id}"` and header `aria-label="Select all notifications"`; bulk bar buttons are `aria-live` and use text labels, not color alone (NFR-014). |
 
 **Repository extension (FR-124):**
+
+<!-- CHANGED: BulkMarkReadRequest aligned to discriminated union { ids: string[] } \| { all: true, filter? } with all default false, agent_id string, deny_unknown_fields -->
 
 ```rust
 #[async_trait]
@@ -878,22 +880,41 @@ pub trait NotificationRepository: Send + Sync {
     async fn mark_read(&self, id: Uuid, user_id: &str) -> Result<Notification>; // existing per-id
     async fn bulk_mark_read(&self, req: BulkMarkReadRequest, user_id: &str) -> Result<BulkMarkReadResponse>;
 }
+#[derive(Debug, Clone, Default, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct NotificationFilter {
+    pub severity: Option<AlertSeverity>, // info\|warning\|critical
+    pub keylime_type: Option<KeylimeNotificationType>, // revocation\|comm_error
+    pub agent_id: Option<String>, // UUID string when present; matches GET /api/alerts/notifications?agent_id= (SDD 3.4.3)
+}
+#[derive(Debug, Clone, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
 pub struct BulkMarkReadRequest {
+    #[serde(default)]
     pub ids: Option<Vec<Uuid>>,
-    pub all: bool,
-    pub filter: Option<NotificationFilter>,
+    #[serde(default)]
+    pub all: bool, // optional, defaults to false so {ids:[...]} validates
+    #[serde(default)]
+    pub filter: Option<NotificationFilter>, // only valid with all:true
 }
 pub struct BulkMarkReadResponse { pub updated: usize, pub already_read: usize }
 ```
 
-`NotificationFilter` fields mirror the `GET /notifications` query parameters (`severity`, `keylime_type`, `agent_id`, `read`). Implementations MUST apply the same filtering predicate as `list` and MUST update `read_at = now()` only where `read_at IS NULL` for the calling `user_id` (or the caller session when per-user scoping is session-based). The trait is in-memory pre-DB (`InMemoryNotificationRepository`) and `SqlNotificationRepository` (Phase 2) behind `AppState`.
+`NotificationFilter` (`severity`, `keylime_type`, `agent_id: string`) mirrors the `GET /api/alerts/notifications` query parameters — `agent_id` is a plain `string` (UUID string when present) matching `GET /api/alerts/notifications?agent_id=` (SDD 3.4.3), not a typed `Uuid`. Enumerations are `severity: info\|warning\|critical` and `keylime_type: revocation\|comm_error` with no new values. Implementations MUST apply the same filtering predicate as `list` and MUST update `read_at = now()` only where `read_at IS NULL` for the calling `user_id` (or the caller session when per-user scoping is session-based). The trait is in-memory pre-DB (`InMemoryNotificationRepository`) and `SqlNotificationRepository` (Phase 2) behind `AppState`. Validation (exactly one variant, empty `ids` → `400 BAD_REQUEST`, unknown fields → `400` via `deny_unknown_fields`, `filter` only with `all:true`) precedes any write; `updated`/`already_read` is idempotent.
 
 **Frontend types (FR-124):**
 
 ```typescript
-interface BulkMarkReadRequest { ids?: string[]; all?: boolean; filter?: NotificationFilter }
+type BulkMarkReadRequest = { ids: string[] } \| { all: true; filter?: NotificationFilter };
+interface NotificationFilter {
+  severity?: Severity; // info | warning | critical
+  keylime_type?: KeylimeNotificationType; // revocation | comm_error
+  agent_id?: string; // UUID string when present; matches GET /api/alerts/notifications?agent_id=
+}
 interface BulkMarkReadResponse { updated: number; already_read: number }
 ```
+
+Example payloads: `{"ids":["uuid-1"]}` and `{"all":true,"filter":{"severity":"critical"}}`. `all` is absent on the `ids` variant on the frontend and defaults to `false` on the backend (`#[serde(default)]`).
 
 **Trace:** SRS FR-124; Implementation -- `keylime-webtool-backend/src/api/handlers/notifications.rs`, `keylime-webtool-backend/src/repository/notification.rs`, `keylime-webtool-frontend/src/components/NotificationPanel.tsx`, `keylime-webtool-frontend/src/api/notifications.ts`
 
@@ -1206,7 +1227,7 @@ All list endpoints use a standard pagination wrapper inside `data`:
 
 <!-- CHANGED: Added FR-124 bulk notification read endpoint — collection-level PUT /notifications/read with ids or all+filter, idempotent bulk mark-as-read for the notification panel selection -->
 
-**Bulk Notification Read Endpoint Note (FR-124):** `PUT /api/alerts/notifications/read` is the collection-level bulk counterpart to `PUT /api/alerts/notifications/:id/read`. The request body MUST carry exactly one targeting mode: `ids: UUID[]` (non-empty) for an explicit selection or `all: true` with an optional `filter` whose fields (`severity`, `keylime_type`, `agent_id`) match `GET /notifications` query semantics. The response is `{ updated, already_read }` and is idempotent (re-marking returns `updated:0, already_read:N` without error). Validation errors are `400` for missing target or for supplying both modes. RBAC MUST be `Operator+` (`require_write`, SR-003) — `Viewer` receives `403 Forbidden` and the frontend disables/hides bulk controls, homogeneous with single `PUT /:id/read`. Routing MUST register the literal `read` segment before the `:id` parameter so `/notifications/read` is not captured as an `:id`. The handler calls `NotificationRepository::bulk_mark_read` and, on success, publishes the caller's new unread count on the `notifications` WebSocket channel (FR-100). Direct Mode exposes no notification store, so the endpoint MUST NOT be routed there (FR-106).
+**Bulk Notification Read Endpoint Note (FR-124):** `PUT /api/alerts/notifications/read` is the collection-level bulk counterpart to `PUT /api/alerts/notifications/:id/read`. The request body is the discriminated union `BulkMarkReadRequest = { ids: string[] } \| { all: true, filter?: NotificationFilter }` (SDD 3.3.9): either a non-empty `ids` array of notification UUID strings or `all:true` with an optional `filter` (`severity: info\|warning\|critical`, `keylime_type: revocation\|comm_error`, `agent_id: string` — UUID string when present, matching `GET /api/alerts/notifications?agent_id=`). `all` is optional and defaults to `false` (`#[serde(default)]`) so `{ids:[...]}` validates without `all`. Examples: `{"ids":["uuid-1"]}` and `{"all":true,"filter":{"severity":"critical"}}`. Validation MUST enforce: exactly one variant (`ids` non-empty vs `all:true`); empty `ids` → `400 BAD_REQUEST`; `filter` only with `all:true` → `400` otherwise; both variants present or neither present → `400`; unknown fields → `400` via `#[serde(deny_unknown_fields)]` on both `BulkMarkReadRequest` and `NotificationFilter`. The response is `{ updated, already_read }` and is idempotent (re-marking returns `updated:0, already_read:N` without error; `filter` scoping is idempotent). RBAC MUST be `Operator+` via `require_write` (SR-003) — `Viewer` receives `403 Forbidden` and the frontend hides/disables bulk checkboxes and bulk bar, homogeneous with single `PUT /:id/read` and alert lifecycle (`Operator+`). Routing MUST register the literal `read` segment before the `:id` parameter so `/notifications/read` is not captured as an `:id`. On success the handler publishes `{"type":"notifications.unread_count","data":{"unread_count":N}}` on the `notifications` WebSocket channel (FR-100, SDD 3.4.4) so the bell updates without polling; the severity threshold `hot_apply` does not gate this side-effect. Direct Mode exposes no notification store, so the endpoint MUST NOT be routed there (FR-106).
 
 <!-- CHANGED: FR-119 agent list/search union and source filter -->
 
@@ -1246,6 +1267,16 @@ All list endpoints use a standard pagination wrapper inside `data`:
 | Reconnection | Exponential backoff: `2^n * 1000ms`, capped at 30 seconds |
 
 <!-- CHANGED: Added notifications WebSocket channel for real-time notification delivery (FR-100) — pushes ingested Keylime notifications (FR-096) passing the severity threshold so the notification bell badge updates without polling; critical notifications additionally trigger frontend toasts -->
+<!-- CHANGED: Clarified notifications unread_count side-effect for FR-124 bulk mark-read — {"type":"notifications.unread_count","data":{"unread_count":N}} after bulk, Operator+ via require_write, idempotent -->
+
+**Notifications Channel Messages:**
+
+| Message | Channel | Trigger | Payload | SRS Trace |
+|---------|---------|---------|---------|-----------|
+| Ingested notification (new) | `notifications` | ZeroMQ/webhook ingestion passing severity threshold | `{ "type": "notifications.new", "data": { NotificationRecord } }` | FR-100 |
+| Unread count (badge) | `notifications` | After `PUT /api/alerts/notifications/:id/read` or bulk `PUT /api/alerts/notifications/read` (FR-124) | `{ "type": "notifications.unread_count", "data": { "unread_count": N } }` | FR-100, FR-124 |
+
+The `notifications.unread_count` message is emitted after every successful single or bulk mark-as-read (including idempotent re-marks) with the caller's current unread count (`count_unread` after commit) so the bell badge reconciles without polling. It is not gated by the severity-threshold `hot_apply`.
 
 **Frontend Hook:** `useWebSocket({ channel, onMessage, enabled })` manages connection lifecycle, automatic reconnection, and JSON message parsing.
 
@@ -2121,7 +2152,7 @@ Status records implementation, not verification: a requirement is *verified* onl
 | FR-097 | 3.4.3, 3.5.5 | `POST /api/integrations/notifications/revocation` webhook receiver with async processing | Implemented |
 | FR-098 | 3.3.4, 3.3.9, 3.5.5 | Severity mapping table, alert creation from ingested notifications through the FR-115 generation service (merge with polling alerts, highest severity wins) | Implemented |
 | FR-099 | 3.3.2, 3.4.3 | `severity_level`/`last_event_id` agent model fields, agent detail overview panel | Implemented |
-| FR-100 | 3.4.3, 3.4.4 | `notifications` WebSocket channel, `PUT /api/alerts/notifications/:id/read`, toast component | Implemented |
+| FR-100 | 3.4.3, 3.4.4 | `notifications` WebSocket channel (`notifications.new` + `notifications.unread_count` after single or bulk `PUT /read`), `PUT /api/alerts/notifications/:id/read` and bulk `PUT /api/alerts/notifications/read` (FR-124) `Operator+` via `require_write`, toast component | Implemented |
 | FR-101 | 3.5.4, 3.5.5 | Reconciliation sweep fleet-diff extension for external deletion detection | Implemented |
 | FR-102 | 3.1.4, 3.6.4, 3.8.2 | Direct segment in Settings environment toggle; persisted mode flag in localStorage; Backend URL field suppression | Implemented |
 | FR-103 | 3.8.2 | `directMode`/`directVerifierUrl`/`directRegistrarUrl` localStorage keys; backend settings API and health surfaces bypassed | Implemented |
@@ -2146,7 +2177,7 @@ Status records implementation, not verification: a requirement is *verified* onl
 | FR-121 | 3.2.2, 3.4.2 | `Attestations.tsx` correlated incident list rendered server-side paginated (FR-122): entries-per-page selector (5/10/25/50/100, default 5), First/Previous/Next/Last navigation, "Showing X-Y of Z incidents \| Page N of M" footer, reset to page 1 on filter change, incident detail links (FR-027/FR-028) available on every page, `?page=`/`?page_size=` query parameters for deep links | Not implemented |
 | FR-122 | 3.3.6, 3.3.11, 3.4.2, 3.4.3 | `GET /api/attestations/incidents` accepts `page`/`page_size`/`correlation_type` query parameters (`page` defaults to 1, `page_size` to 5, aligned with the FR-121 selector default) composing with correlation filters; `IncidentFilter` carries pagination state through `AttestationRepository::correlate_incidents`; responses use the `PaginatedResponse<Incident>` wrapper; `page_size` capped at a configurable maximum (default 100), values below 1 rejected with 400, pages beyond `total_pages` return empty items with correct totals; ordered newest-first by `created_at` with deterministic tie-break; sole data source for the correlated incident list (FR-121) with the `Incident` item schema unchanged (3.3.6) | Not implemented |
 | FR-123 | 3.2.2, 3.3.4, 3.3.4.1, 3.7.2, 4 | Alert type color tokens as CSS variables (light/dark) with WCAG AA contrast; `StatusBadge.tsx` and `AgentStateChart.tsx` sourcing FR-123 palette (red reserved for attestation_failure, orange/brown/black-grey for others) with severity modulation (solid/warning-ghost) and icon+label per NFR-014; "By Type" pie chart per-type hues, "By Severity" severity-modulated variants, topology DOWN/HIGH LOAD/TIMEOUT tokens, KPI fallback colors | Not implemented |
-| FR-124 | 3.2.2, 3.3.9, 3.4.3, 4, 5.1 | `NotificationPanel.tsx` tri-state header select-all with per-row checkboxes and bulk action bar (hidden/disabled for `Viewer`); `NotificationRepository::bulk_mark_read` / `BulkMarkReadRequest` / `BulkMarkReadResponse`; `PUT /api/alerts/notifications/read` (ids or all+filter, idempotent, literal-before-param routing, `Operator+` via `require_write` homogeneous with single `PUT /:id/read`, `403` for `Viewer`, WebSocket unread push, no audit); filter-scoped select-all across pagination | Not implemented |
+| FR-124 | 3.2.2, 3.3.9, 3.4.3, 3.4.4, 4, 5.1 | `NotificationPanel.tsx` tri-state header select-all with per-row checkboxes and bulk action bar (hidden/disabled for `Viewer`); `NotificationRepository::bulk_mark_read` / `BulkMarkReadRequest` discriminated union `{ ids: string[] } \| { all: true, filter?: NotificationFilter }` (`all` optional default `false`, `agent_id: string`, `deny_unknown_fields`, empty `ids`→`400`, `filter` only with `all:true`) / `BulkMarkReadResponse`; `PUT /api/alerts/notifications/read` (ids or all+filter, idempotent `updated`/`already_read`, literal-before-param routing, `Operator+` via `require_write` homogeneous with single `PUT /:id/read`, `403` for `Viewer`, WS `{"type":"notifications.unread_count","data":{"unread_count":N}}` push, no audit); filter-scoped select-all across pagination | Not implemented |
 
 <!-- CHANGED: Added FR-124 row for bulk notification selection and mark-as-read — tri-state header select-all across filter scope, per-row checkboxes, and bulk PUT /read with ids/all+filter idempotent semantics plus WebSocket badge update -->
 
