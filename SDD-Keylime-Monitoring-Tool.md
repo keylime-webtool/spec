@@ -1675,8 +1675,8 @@ The frontend derives attestation KPIs from agent state data when no attestation 
 | KPI | Computation | Color |
 |-----|------------|-------|
 | Total Agents | `paginated_response.total_items` or `agents.length` | — |
-| Failed Attestations | Count of agents in `failed`, `invalid_quote`, `tenant_failed` (pull) or `fail` (push) state | Crimson #C9190B per FR-123 `attestation_failure` |
-| Timed-Out Attestations | Count of agents in `timeout` (push) state | Burnt Orange #C46100 per FR-123 `agent_unresponsive` |
+| Failed Attestations | Count of agents in `failed`, `invalid_quote`, `tenant_failed` (pull) or `fail` (push) state | Red |
+| Timed-Out Attestations | Count of agents in `timeout` (push) state | Orange |
 | Success Rate | `((total - failed - timed_out) / total) * 100` | — |
 | Urgent Alerts | From `GET /api/alerts/summary` -> `critical + warnings` count; subtitle shows per-severity breakdown (e.g., "2 critical, 2 warnings") | — |
 | Alert Center: Critical | From `GET /api/alerts/summary` -> `critical` (all states) | — |
