@@ -851,6 +851,52 @@ Incidents are ordered newest-first by `created_at` for pagination (FR-122), with
 
 **Trace:** Implementation -- `keylime-webtool-backend/src/models/alert.rs`
 
+<!-- CHANGED: Added bulk mark-as-read operation for notification panel selection (FR-124) — per-row checkboxes, tri-state header select-all across filter scope, and bulk API with ids/all+filter idempotent semantics -->
+
+**Bulk Mark-as-Read Operation (FR-124):**
+
+The single-record `read_at` field is updated via a collection-level bulk operation in addition to the existing `PUT /notifications/:id/read` member operation. Both share the same per-user `read_at` semantics (null = unread) and the same notification store (3.3.9).
+
+| Concern | Design |
+|---------|--------|
+| Frontend panel | `NotificationPanel.tsx` renders each `IngestedKeylimeNotification` row with a `Checkbox` (PatternFly 6, Cockpit plugin reuses `Checkbox`/`Toolbar`), a header checkbox with tri-state (unchecked / indeterminate / checked), and a bulk action bar (`Mark selected as read` + `Mark all as read`) that appears when selection is non-empty. Selection is local React state (`Set<UUID>`) scoped to the active filter; header `checked` means "all filtered unread selected across all pages". Deselecting one row while header is checked transitions header to indeterminate. Panel close or filter change clears selection. |
+| Request shape | `PUT /api/alerts/notifications/read` with JSON body `BulkMarkReadRequest` (either `ids` non-empty UUID array or `all` true with optional `filter` scoped to the panel filter). Exactly one targeting mode MUST be present; supplying both or neither is `400`. `filter` fields are `severity`, `keylime_type`, `agent_id` matching `GET /notifications` query semantics and are only valid with `all` true; the handler scopes the target to that filtered unread set. |
+| Response shape | `{ updated: integer, already_read: integer }` where `updated` counts rows whose `read_at` transitioned from null to now, `already_read` counts rows already read. `updated + already_read` equals requested or filtered target size. |
+| Idempotency | Handler calls `NotificationRepository::bulk_mark_read`; re-marking an already-read row is a no-op counted in `already_read` without error. Validation and empty-target checks happen before any write. |
+| RBAC | Handler permits any authenticated identity including `Viewer` and anonymous Viewer sessions (SR-001) because the mutation is per-user UI state, not a privileged Keylime operation; no audit entry is emitted (contrast FR-109 chained delete). |
+| Realtime | After commit, handler publishes the calling user's new unread count on the `notifications` WebSocket channel (FR-100) so the bell badge decrements without polling; the severity threshold `hot_apply` does not gate the response. |
+| Pagination semantics | `all:true` without filter targets every unread notification for the caller; with filter it targets the caller's unread set matching that filter, independent of pagination page/size. The frontend computes header `checked` from `total_items` of the filtered unread count (obtained via `GET /notifications?read=false&filter=...` or the existing unread count endpoint), not just the visible page. |
+| Direct Mode | No design element: Direct Mode (3.5.6) gates the entire notification store (FR-106), so the panel and bulk endpoint are not reachable. |
+| Accessibility | Checkboxes expose `aria-label="Select notification {id}"` and header `aria-label="Select all notifications"`; bulk bar buttons are `aria-live` and use text labels, not color alone (NFR-014). |
+
+**Repository extension (FR-124):**
+
+```rust
+#[async_trait]
+pub trait NotificationRepository: Send + Sync {
+    async fn list(&self, filter: NotificationFilter) -> Result<PaginatedResponse<Notification>>;
+    async fn mark_read(&self, id: Uuid, user_id: &str) -> Result<Notification>; // existing per-id
+    async fn bulk_mark_read(&self, req: BulkMarkReadRequest, user_id: &str) -> Result<BulkMarkReadResponse>;
+}
+pub struct BulkMarkReadRequest {
+    pub ids: Option<Vec<Uuid>>,
+    pub all: bool,
+    pub filter: Option<NotificationFilter>,
+}
+pub struct BulkMarkReadResponse { pub updated: usize, pub already_read: usize }
+```
+
+`NotificationFilter` fields mirror the `GET /notifications` query parameters (`severity`, `keylime_type`, `agent_id`, `read`). Implementations MUST apply the same filtering predicate as `list` and MUST update `read_at = now()` only where `read_at IS NULL` for the calling `user_id` (or the caller session when per-user scoping is session-based). The trait is in-memory pre-DB (`InMemoryNotificationRepository`) and `SqlNotificationRepository` (Phase 2) behind `AppState`.
+
+**Frontend types (FR-124):**
+
+```typescript
+interface BulkMarkReadRequest { ids?: string[]; all?: boolean; filter?: NotificationFilter }
+interface BulkMarkReadResponse { updated: number; already_read: number }
+```
+
+**Trace:** SRS FR-124; Implementation -- `keylime-webtool-backend/src/api/handlers/notifications.rs`, `keylime-webtool-backend/src/repository/notification.rs`, `keylime-webtool-frontend/src/components/NotificationPanel.tsx`, `keylime-webtool-frontend/src/api/notifications.ts`
+
 #### 3.3.10 Frontend Type System
 
 The frontend mirrors backend models as TypeScript interfaces in `src/types/`. Key design decisions:
@@ -1119,6 +1165,7 @@ All list endpoints use a standard pagination wrapper inside `data`:
 |   +-- GET /summary             Alert KPI counts (FR-047)
 |   +-- PUT /thresholds          Configure thresholds (FR-011)
 |   +-- GET /notifications       In-app notifications (FR-009)
+|   +-- PUT /notifications/read      Bulk mark notifications as read — ids or all+filter, idempotent (FR-124)
 |   +-- PUT /notifications/:id/read  Mark notification as read (FR-009, FR-100)
 |   +-- GET /:id                 Alert detail (FR-047)
 |   +-- POST /:id/acknowledge    Acknowledge (FR-047)
@@ -1156,6 +1203,10 @@ All list endpoints use a standard pagination wrapper inside `data`:
     +-- PUT /environment         Update editable environment settings (FR-116, Admin only)
 
 ```
+
+<!-- CHANGED: Added FR-124 bulk notification read endpoint — collection-level PUT /notifications/read with ids or all+filter, idempotent bulk mark-as-read for the notification panel selection -->
+
+**Bulk Notification Read Endpoint Note (FR-124):** `PUT /api/alerts/notifications/read` is the collection-level bulk counterpart to `PUT /api/alerts/notifications/:id/read`. The request body MUST carry exactly one targeting mode: `ids: UUID[]` (non-empty) for an explicit selection or `all: true` with an optional `filter` whose fields (`severity`, `keylime_type`, `agent_id`) match `GET /notifications` query semantics. The response is `{ updated, already_read }` and is idempotent (re-marking returns `updated:0, already_read:N` without error). Validation errors are `400` for missing target or for supplying both modes. Routing MUST register the literal `read` segment before the `:id` parameter so `/notifications/read` is not captured as an `:id`. The handler calls `NotificationRepository::bulk_mark_read` and, on success, publishes the caller's new unread count on the `notifications` WebSocket channel (FR-100). Direct Mode exposes no notification store, so the endpoint MUST NOT be routed there (FR-106).
 
 <!-- CHANGED: FR-119 agent list/search union and source filter -->
 
@@ -1880,6 +1931,9 @@ Maximum 5 parallel concurrent log fetches to the Verifier API, enforced via Toki
 | No "Source" column; unmanaged badge + opt-in filter chip | A Source column on every row would add noise for the common case where an agent exists in both sources; Registrar-only agents are exceptional and self-explanatory once badged. A distinct unmanaged state plus warning indicator makes them recognizable, and an off-by-default chip keeps the default fleet view identical to FR-012 while making the union discoverable on demand. The backend still tags every row's `source` so the chip composes with server-side filtering and pagination | FR-119 |
 | Server-side pagination of the correlated incident list | The Attestations view previously loaded every correlated incident before rendering; bounding each response to a single page keeps initial load time constant as incident volume grows, and reuses the FR-111/FR-112 and FR-117/FR-118 list pagination interaction pattern (entries-per-page selector 5/10/25/50/100 defaulting to 5, First/Previous/Next/Last navigation, "Showing X-Y of Z" footer, URL deep links) so the three lists behave identically; the standard `PaginatedResponse` wrapper and the existing `AttestationRepository::correlate_incidents` trait method are reused with a paginated signature (IncidentFilter) and no new service or endpoint, and pagination composes with correlation-type filters | FR-121, FR-122 |
 | Differentiated alarm palette (red/orange/brown/black) | Uniform red for every alarm forced operators to read text to distinguish Service Down from Attestation Failure; assigning a distinct hue per alert type — crimson for integrity breach, burnt/copper orange for measurement/time anomalies, saddle/coffee/taupe brown for policy/configuration drift, and jet-black/slate-grey for infrastructure absence — gives instant pre-attentive recognition, reduces cognitive load, and preserves saturated red only for the most critical integrity failure; light/dark theme tokens maintain WCAG 2.1 AA contrast (≥4.5:1) with severity modulation (solid/warning-ghost) keeping type hue constant, while non-color cues (icon+label per NFR-014) guarantee colorblind accessibility; tokens are CSS variables reused by both SPA and Cockpit PatternFly 6, so no backend change and no ad-hoc hex values are introduced | FR-123, NFR-014, NFR-026 |
+| Bulk notification selection with tri-state select-all | Operators with 48+ unread notifications faced 48 per-row clicks because the panel exposed only `PUT /:id/read`; adding per-row checkboxes plus a header checkbox (tri-state) and a bulk `PUT /read` (ids or all+filter, idempotent) clears the flood in one action, mirroring the agent bulk pattern (FR-016) but scoped to per-user read state so Viewer can self-clear without Admin or audit overhead; `all:true` is filter-scoped across all pages (not just visible page) so "select all" truly means all filtered unread, and indeterminate signals partial selection without extra explanation; WebSocket badge push keeps the bell consistent without polling | FR-124, FR-009, FR-100, NFR-014, NFR-021 |
+
+<!-- CHANGED: Added bulk notification selection design rationale — per-row checkboxes, tri-state header select-all across filter scope, and bulk PUT /read idempotent endpoint to clear 48+ unread in one action -->
 
 <!-- CHANGED: Added differentiated alarm palette design rationale — distinct hues per alert type with orange/brown/black tones, WCAG AA, severity modulation, and PatternFly 6 reuse -->
 
@@ -2092,6 +2146,9 @@ Status records implementation, not verification: a requirement is *verified* onl
 | FR-121 | 3.2.2, 3.4.2 | `Attestations.tsx` correlated incident list rendered server-side paginated (FR-122): entries-per-page selector (5/10/25/50/100, default 5), First/Previous/Next/Last navigation, "Showing X-Y of Z incidents \| Page N of M" footer, reset to page 1 on filter change, incident detail links (FR-027/FR-028) available on every page, `?page=`/`?page_size=` query parameters for deep links | Not implemented |
 | FR-122 | 3.3.6, 3.3.11, 3.4.2, 3.4.3 | `GET /api/attestations/incidents` accepts `page`/`page_size`/`correlation_type` query parameters (`page` defaults to 1, `page_size` to 5, aligned with the FR-121 selector default) composing with correlation filters; `IncidentFilter` carries pagination state through `AttestationRepository::correlate_incidents`; responses use the `PaginatedResponse<Incident>` wrapper; `page_size` capped at a configurable maximum (default 100), values below 1 rejected with 400, pages beyond `total_pages` return empty items with correct totals; ordered newest-first by `created_at` with deterministic tie-break; sole data source for the correlated incident list (FR-121) with the `Incident` item schema unchanged (3.3.6) | Not implemented |
 | FR-123 | 3.2.2, 3.3.4, 3.3.4.1, 3.7.2, 4 | Alert type color tokens as CSS variables (light/dark) with WCAG AA contrast; `StatusBadge.tsx` and `AgentStateChart.tsx` sourcing FR-123 palette (red reserved for attestation_failure, orange/brown/black-grey for others) with severity modulation (solid/warning-ghost) and icon+label per NFR-014; "By Type" pie chart per-type hues, "By Severity" severity-modulated variants, topology DOWN/HIGH LOAD/TIMEOUT tokens, KPI fallback colors | Not implemented |
+| FR-124 | 3.2.2, 3.3.9, 3.4.3, 4 | `NotificationPanel.tsx` tri-state header select-all with per-row checkboxes and bulk action bar; `NotificationRepository::bulk_mark_read` / `BulkMarkReadRequest` / `BulkMarkReadResponse`; `PUT /api/alerts/notifications/read` (ids or all+filter, idempotent, literal-before-param routing, WebSocket unread push, Viewer-allowed, no audit); filter-scoped select-all across pagination | Not implemented |
+
+<!-- CHANGED: Added FR-124 row for bulk notification selection and mark-as-read — tri-state header select-all across filter scope, per-row checkboxes, and bulk PUT /read with ids/all+filter idempotent semantics plus WebSocket badge update -->
 
 <!-- CHANGED: Added FR-123 row for differentiated alarm color palette — alert types use distinct hues spanning red, orange, brown, and black/grey tones (light/dark tokens as CSS variables with WCAG AA contrast and non-color cues), sourced consistently by badges, pie charts, topology nodes, and KPI cards; FR-085, FR-057, FR-086, and 3.2.2/3.3.4/3.7.2 rows amended to reference the palette -->
 

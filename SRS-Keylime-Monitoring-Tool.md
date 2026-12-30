@@ -170,6 +170,9 @@ Status records implementation, not verification: a requirement is *verified* onl
 | FR-121 | Paginated correlated incident list with entries-per-page selector on the Attestations view | MUST | Attestation Analytics - Automatic Correlation | Not implemented |
 | FR-122 | Server-side pagination on the correlated incident list API (page and page size parameters) | MUST | Attestation Analytics - Automatic Correlation | Not implemented |
 | FR-123 | Differentiated alarm color palette per alert type (orange, brown, black tones) | MUST | Dashboard - Alert Visual Encoding | Not implemented |
+| FR-124 | Bulk notification selection and mark-as-read (select all, mark all read) | MUST | Dashboard - Navigation Structure | Not implemented |
+
+<!-- CHANGED: Added FR-124 for bulk notification selection and mark-as-read — notification panel supports per-row checkboxes, header select-all (tri-state), and bulk mark-as-read via the bulk read API so operators can clear 48+ unread notifications without per-row clicks -->
 
 <!-- CHANGED: Added FR-123 for differentiated alarm color palette — alert types MUST use distinct hues across red, orange, brown, and black/grey tones instead of uniform red, with light/dark theme variants and WCAG 2.1 AA contrast, so Service Down, Attestation Failure, and other alarm categories are instantly distinguishable -->
 
@@ -4609,6 +4612,96 @@ Feature: Differentiated Alarm Color Palette
     And the frontend MUST source colors from CSS variables defined from this table
 ```
 
+### FR-124: Bulk Notification Selection and Mark-as-Read
+
+<!-- CHANGED: Added FR-124 for bulk notification selection and mark-as-read — notification panel supports per-row checkboxes, header select-all (tri-state), and bulk mark-as-read via the bulk read API so operators can clear 48+ unread notifications without per-row clicks -->
+
+**Description:** The System MUST allow users to select multiple notifications in the notification panel and mark them as read in bulk, so an operator with 48 unread notifications can clear them without 48 individual clicks. The notification panel MUST render a checkbox next to every notification row and a header checkbox that controls selection across the current filter scope; the header checkbox MUST be tri-state: unchecked when no notification is selected, indeterminate when some (but not all) filtered notifications are selected, and checked when all filtered notifications are selected. Clicking the header checkbox while unchecked MUST select all unread notifications matching the active panel filter across all pages; clicking it while checked MUST deselect all. The panel MUST display a bulk action bar when at least one notification is selected, showing the selection count and a `Mark selected as read` control, and MUST also offer a `Mark all as read` control that acts on all unread notifications matching the filter without requiring explicit selection. Selection state is transient UI state (not persisted) and MUST reset to none when the panel closes or the filter changes. Deselecting a row while the header is checked MUST transition the header to indeterminate. The System MUST provide a bulk mark-as-read API `PUT /api/alerts/notifications/read` that marks notifications as read in one request; it MUST accept either a non-empty `ids` array of notification UUIDs or `all: true` with an optional `filter` object (`severity`, `keylime_type`, `agent_id`), MUST reject requests with neither `ids` nor `all` or with both `ids` and `all` with `400 Bad Request`, and MUST be idempotent: already-read notifications MUST NOT be counted as updated but MUST be counted as `already_read` and MUST NOT produce an error. The endpoint MUST return `{ updated, already_read }` and MUST decrement the unread badge count by `updated` and push the new count on the `notifications` WebSocket channel (FR-100) so the bell updates without polling. Mark-as-read is per-user read state (FR-009, `read_at`) and MUST be available to every authenticated role including Viewer (and to the anonymous Viewer session when `anonymous_viewer=true` per SR-001); it MUST NOT require Admin and MUST NOT create an audit-log entry, unlike agent deletions (FR-109). Bulk mark-as-read MUST be available in standard and Cockpit deployments and MUST NOT be offered in Direct Mode where the notification store is unavailable (FR-106). All checkbox and bulk controls MUST meet NFR-014 (keyboard focus, ARIA labels, color not sole cue) and MUST use the FR-123 palette tokens where color is used.
+
+**Trace:** Dashboard - Navigation Structure; FR-009 (In-App Notification System); FR-096 (Notification History); FR-100 (Real-Time Notification Delivery); SR-003 (RBAC); NFR-014 (WCAG 2.1 AA); NFR-021 (WebSocket)
+
+```gherkin
+Feature: Bulk Notification Selection and Mark-as-Read
+
+  Scenario: Select all via header checkbox
+    Given the notification panel shows 48 unread notifications with no active filter
+    And no notification is selected
+    When the user clicks the header checkbox
+    Then all 48 notifications MUST become selected
+    And the header checkbox MUST be checked
+    And the bulk action bar MUST show "48 selected" and a "Mark selected as read" control
+
+  Scenario: Mark selected as read via ids
+    Given 48 unread notifications exist and the user has selected 5 of them
+    When the user clicks "Mark selected as read"
+    Then the client MUST invoke PUT /api/alerts/notifications/read with { ids: [<5 UUIDs>] }
+    And the response MUST be { updated: 5, already_read: 0 }
+    And the 5 selected notifications MUST have read_at set
+    And the unread badge count MUST decrement by 5
+    And the notification list MUST remove or dim the read entries according to the panel read/unread treatment
+    And the header checkbox MUST return to unchecked
+
+  Scenario: Mark all as read for 48 notifications
+    Given the user has 48 unread notifications matching the current filter
+    When the user clicks "Mark all as read"
+    Then the client MUST invoke PUT /api/alerts/notifications/read with { all: true }
+    And the response MUST be { updated: 48, already_read: 0 }
+    And every filtered unread notification MUST have read_at set
+    And the unread badge count MUST become 0 and the bell MUST NOT display a badge
+    And the panel MUST display the empty state "No new notifications" (FR-009)
+
+  Scenario: Filter-scoped bulk mark
+    Given 50 notifications exist of which 12 are severity critical
+    And the panel filter is set to severity=critical (12 unread)
+    When the user clicks the header checkbox and then "Mark selected as read"
+    Then the request MUST be { ids: [<12 UUIDs>] } or equivalently { all: true, filter: { severity: "critical" } }
+    And only the 12 critical notifications MUST be marked read
+    And the remaining 38 non-critical unread notifications MUST remain unread
+
+  Scenario: Select-all is filter-scoped across pagination
+    Given 48 unread notifications span 10 pages with a page size of 5
+    And the panel currently displays page 1
+    When the user clicks the header checkbox
+    Then all 48 filtered unread notifications across all pages MUST become selected
+    And the header checkbox MUST be checked (not indeterminate)
+    And navigating to page 2 MUST show its rows as selected
+
+  Scenario: Indeterminate and deselect
+    Given the header checkbox is checked (all 48 selected)
+    When the user deselects one row checkbox
+    Then the header checkbox MUST become indeterminate
+    And the bulk bar MUST show "47 selected"
+    And clicking the header checkbox while indeterminate MUST select all 48 again (checked)
+
+  Scenario: Idempotent re-mark does not error
+    Given 3 of the 5 requested notification ids are already read
+    When the client calls PUT /api/alerts/notifications/read with { ids: [<5 UUIDs>] }
+    Then the response MUST be { updated: 2, already_read: 3 }
+    And the badge MUST decrement by 2 only
+    And no error MUST be returned
+
+  Scenario: Validation rejects empty bulk request
+    Given the user has not selected any notification and has not requested all
+    When the client sends PUT /api/alerts/notifications/read with { ids: [] }
+    Then the backend MUST respond 400 Bad Request with message identifying the missing target
+    And when the client sends both { ids: [...] } and { all: true } the backend MUST respond 400
+
+  Scenario: Viewer role may bulk mark as read
+    Given the user has the Viewer role
+    When the user selects notifications and clicks "Mark selected as read"
+    Then the bulk request MUST succeed with 200
+    And the user's unread count MUST decrement
+    And no audit log entry MUST be created for the read state change
+
+  Scenario: Real-time badge stays consistent
+    Given a user is connected to the notifications WebSocket channel and has 48 unread
+    When the user successfully completes a bulk mark-all-as-read for all 48
+    Then a notifications channel message MUST push the new unread count 0
+    And the bell badge MUST update without polling (FR-100)
+```
+
+> **Cockpit Deployment Note:** In Cockpit deployments the notification panel is rendered with PatternFly 6 checkboxes and toolbar components; `cockpit.http()` proxies `PUT /api/alerts/notifications/read` through `cockpit-bridge` with system-user identity, and the `notifications` channel is multiplexed over `websocket-stream1` (FR-090).
+
 ---
 
 ## 4. Non-Functional Requirements Detail
@@ -6127,6 +6220,10 @@ As defined in the source presentation, the implementation follows three phases:
 <!-- CHANGED: Added phase mapping for FR-123 (differentiated alarm color palette) -->
 
 **Differentiated Alarm Color Palette:** FR-123 extends the Phase 2 "alert notifications" and "attestation analytics" scope: alert types move from uniform red to distinct hues spanning red (attestation_failure only), orange (pcr_change, threshold_breach), brown (policy_violation, cert_expiry, rate_limit, clock_skew), and black/grey (service_down, agent_unresponsive) with light/dark theme tokens, WCAG 2.1 AA contrast, and severity modulation (solid/warning-ghost). It introduces no new screens or endpoints — only CSS variable tokens in `index.css` and `StatusBadge.tsx`, plus pie-chart/topology/KPI color sourcing from the palette — and is motivated by operator inability to distinguish Service Down from Attestation Failure when all alarms are red.
+
+<!-- CHANGED: Added phase mapping for FR-124 (bulk notification selection and mark-as-read) -->
+
+**Bulk Notification Selection and Mark-as-Read:** FR-124 extends the Phase 2 "alert notifications" scope (FR-009, FR-100): the notification panel gains per-row checkboxes, a tri-state header select-all, and a bulk action bar, and the backend gains `PUT /api/alerts/notifications/read` handling both explicit `ids` and filter-scoped `all:true` bulk updates. It introduces no new screens — only selection controls and one bulk endpoint on the existing notification surface — and is motivated by operators needing to clear 48+ unread notifications without per-row clicks.
 
 **Trace:** Implementation Roadmap
 
