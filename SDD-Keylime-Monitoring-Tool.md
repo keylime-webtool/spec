@@ -749,10 +749,13 @@ Each stage includes `duration_ms` (null if not reached).
 | `recommended_action` | string? | Actionable recommendation (e.g., rollback, renew) | FR-027 |
 | `audit_link` | string? | Audit log entry ID of the triggering change | FR-027 |
 | `status` | string | Incident lifecycle (e.g., `open` \| `resolved`) | FR-028 |
+| `orphan` | boolean | True when none of `affected_agents` is in the current fleet (`Verifier ∪ Registrar` per FR-119, NFR-016); false otherwise | FR-026, FR-119 |
 
 Incidents are ordered newest-first by `created_at` for pagination (FR-122), with a deterministic secondary ordering (`id` ascending) so page boundaries are deterministic.
 
 <!-- CHANGED: Added Correlated Incident model fields and ordering for FR-121/FR-122 pagination -->
+
+<!-- CHANGED: Incident model gains orphan flag — incidents whose affected agents are not in the current fleet are marked orphan for filtering, sourced from FR-119 union with NFR-016 fallback -->
 
 **Trace:** Implementation -- `keylime-webtool-backend/src/models/attestation.rs`
 
@@ -904,7 +907,9 @@ pub trait AttestationRepository: Send + Sync {
 
 <!-- CHANGED: FR-122 — IncidentFilter carries the requested page/page_size so AttestationRepository::correlate_incidents performs server-side pagination for the correlated incident list; the former unbounded Vec<Incident> return is removed -->
 
-`IncidentFilter` carries the requested `page`/`page_size` and the incident filters (correlation type per FR-026), so `AttestationRepository::correlate_incidents` performs server-side pagination (FR-122): implementations MUST cap `page_size` (default maximum: 100) and MUST return an empty page — not an error — for pages beyond `total_pages`. The handler exposes no unbounded full-list mode; the response always uses the `PaginatedResponse` wrapper (3.4.2). `correlate_incidents` is the sole backing query for the Attestation Analytics correlated incident list (FR-121): implementations MUST order entries by `created_at` descending (newest first) with a deterministic secondary ordering (`id` ascending) so page boundaries are deterministic across pages, and MUST count individual matching incidents in `total_items`/`total_pages`.
+`IncidentFilter` carries the requested `page`/`page_size`, the incident filters (correlation type per FR-026), and `include_orphans` (default `false`), so `AttestationRepository::correlate_incidents` performs server-side pagination (FR-122) and orphan filtering: when `include_orphans` is false (default) the implementation MUST return only incidents where at least one `affected_agent` is in the current fleet (`Verifier ∪ Registrar` union per FR-119, with NFR-016 fallback to Verifier-only on Registrar failure); when true it MUST return all incidents with the `orphan` flag set accordingly. Implementations MUST cap `page_size` (default maximum: 100) and MUST return an empty page — not an error — for pages beyond `total_pages`. The handler exposes no unbounded full-list mode; the response always uses the `PaginatedResponse` wrapper (3.4.2). `correlate_incidents` is the sole backing query for the Attestation Analytics correlated incident list (FR-121): implementations MUST order entries by `created_at` descending (newest first) with a deterministic secondary ordering (`id` ascending) so page boundaries are deterministic across pages, and MUST count individual matching incidents in `total_items`/`total_pages` after the mode/orphan filter.
+
+<!-- CHANGED: IncidentFilter gains include_orphans — correlated incident list filters orphans (agents not in current fleet) by default, backed by FR-119 union with NFR-016 fallback -->
 
 ```rust
 #[async_trait]
@@ -1049,7 +1054,9 @@ All list endpoints use a standard pagination wrapper inside `data`:
 
 <!-- CHANGED: FR-121/FR-122 — the Attestations view correlated incident list consumes PaginatedResponse<Incident> from GET /api/attestations/incidents; the Incident item schema (3.3.6) is unchanged -->
 
-**Correlated Incident List Contract (FR-121):** `GET /api/attestations/incidents` returns `PaginatedResponse<Incident>` (`items`, `page`, `page_size`, `total_items`, `total_pages`) and is the sole data source for the Attestation Analytics view's correlated incident list. The `Incident` item schema (3.3.6) is unchanged — no fields were added for FR-121/FR-122. Entries are ordered newest-first by `created_at` with a deterministic secondary ordering (`id` ascending); `page` defaults to 1 and `page_size` to 5 (aligned with the FR-121 selector default), with a configurable cap (default maximum: 100) per FR-122.
+**Correlated Incident List Contract (FR-121):** `GET /api/attestations/incidents` returns `PaginatedResponse<Incident>` (`items`, `page`, `page_size`, `total_items`, `total_pages`) and is the sole data source for the Attestation Analytics view's correlated incident list. The `Incident` item schema (3.3.6) now includes the `orphan` flag (3.3.6); otherwise no fields were added for FR-121/FR-122. Entries are ordered newest-first by `created_at` with a deterministic secondary ordering (`id` ascending); `page` defaults to 1 and `page_size` to 5 (aligned with the FR-121 selector default), with a configurable cap (default maximum: 100) per FR-122. Query param `include_orphans` (default `false`) controls whether orphan incidents (no affected agent in current fleet, FR-119) are included; the Attestations view MUST NOT request orphans by default, and orphan rows, when included, MUST render an `Orphan — agent not in fleet` badge with a disabled `View details` link (FR-019 would 404).
+
+<!-- CHANGED: Incident list contract gains include_orphans and orphan flag — default view excludes orphans, orphans badge as “agent not in fleet” -->
 
 **Trace:** Implementation -- `keylime-webtool-backend/src/api/response.rs`, `keylime-webtool-frontend/src/types/index.ts`
 
@@ -1083,7 +1090,7 @@ All list endpoints use a standard pagination wrapper inside `data`:
 |   +-- GET /summary             Attestation KPIs (FR-024)
 |   +-- GET /timeline            Hourly timeline (FR-024)
 |   +-- GET /failures            Unified Failures list (FR-114): former failure categorization entries, server-side paginated via page/page_size and composable result filter, ordered newest-first by timestamp (FR-025, FR-110, FR-112, FR-114)
-|   +-- GET /incidents           Correlated incidents, paginated + filtered (FR-026, FR-121, FR-122)
+|   +-- GET /incidents           Correlated incidents, paginated + filtered by `include_orphans` (FR-026, FR-119, FR-121, FR-122) — default excludes orphans
 |   +-- GET /incidents/:id       Incident detail (FR-027)
 |   +-- POST /incidents/:id/rollback  Policy rollback (FR-028)
 |   +-- GET /pipeline/:agent_id  Verification pipeline (FR-030)
