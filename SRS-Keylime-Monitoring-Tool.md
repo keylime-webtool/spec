@@ -169,6 +169,9 @@ Status records implementation, not verification: a requirement is *verified* onl
 | FR-120 | Registrar/Verifier registration drift detection via reconciliation | SHOULD | Revocation - Alert Workflow | Not implemented |
 | FR-121 | Paginated correlated incident list with entries-per-page selector on the Attestations view | MUST | Attestation Analytics - Automatic Correlation | Not implemented |
 | FR-122 | Server-side pagination on the correlated incident list API (page and page size parameters) | MUST | Attestation Analytics - Automatic Correlation | Not implemented |
+| FR-123 | Differentiated alarm color palette per alert type (orange, brown, black tones) | MUST | Dashboard - Alert Visual Encoding | Not implemented |
+
+<!-- CHANGED: Added FR-123 for differentiated alarm color palette — alert types MUST use distinct hues across red, orange, brown, and black/grey tones instead of uniform red, with light/dark theme variants and WCAG 2.1 AA contrast, so Service Down, Attestation Failure, and other alarm categories are instantly distinguishable -->
 
 <!-- CHANGED: Added FR-121 and FR-122 for paginating the correlated incident list on the Attestations view — the frontend renders the incident list in pages with an entries-per-page selector and the backend incident list endpoint accepts page and page size parameters, mirroring the Attestation Analytics pagination scheme (FR-111, FR-112) and the Alert Center scheme (FR-117, FR-118), so Attestations page load time no longer scales with the total incident count -->
 
@@ -1841,9 +1844,11 @@ Feature: Mixed Mode Unified Views
 
 ### FR-057: Backend Connectivity Status Dashboard
 
-**Description:** The System MUST display a real-time connectivity status dashboard for all backend services. Monitored services MUST include: Webtool Backend (the dashboard's own backend) with UP/DOWN status via settings endpoint probe (FR-077); Core Services (Verifier, Registrar) with their configured endpoint URLs, UP/DOWN/HIGH LOAD status, and uptime; Database Backends (Verifier DB, Registrar DB) with average query time and migration revision; Durable Attestation Backends (Rekor, Redis, RFC 3161 TSA) with latency and connection state; and Notification Channels (ZeroMQ, Webhook, Agent notifications) with delivery status. Each service MUST display a health indicator (green/yellow/red). Core Services health checks MUST use lightweight HTTP probes that bypass the circuit breaker to reflect real connectivity status even when the circuit breaker is open. The connectivity status endpoint MUST report the real configured service URLs instead of placeholder values. The Integrations page header MUST display the active environment mode (FR-074/FR-102) as `Integrations (Mock)`, `Integrations (Production)`, or `Integrations (Direct)`.
+**Description:** The System MUST display a real-time connectivity status dashboard for all backend services. Monitored services MUST include: Webtool Backend (the dashboard's own backend) with UP/DOWN status via settings endpoint probe (FR-077); Core Services (Verifier, Registrar) with their configured endpoint URLs, UP/DOWN/HIGH LOAD status, and uptime; Database Backends (Verifier DB, Registrar DB) with average query time and migration revision; Durable Attestation Backends (Rekor, Redis, RFC 3161 TSA) with latency and connection state; and Notification Channels (ZeroMQ, Webhook, Agent notifications) with delivery status. Each service MUST display a health indicator sourcing its color from the FR-123 differentiated alarm palette: UP = green (#3E8635), DOWN = Jet Black #1A1A1A (service_down token) with white text, HIGH LOAD = Copper Orange #A85A00 (threshold_breach), and TIMEOUT = Slate Grey #3C3F42 (agent_unresponsive) — no generic red/yellow alone — ensuring infrastructure states are distinguishable from attestation failures per FR-123. Core Services health checks MUST use lightweight HTTP probes that bypass the circuit breaker to reflect real connectivity status even when the circuit breaker is open. The connectivity status endpoint MUST report the real configured service URLs instead of placeholder values. The Integrations page header MUST display the active environment mode (FR-074/FR-102) as `Integrations (Mock)`, `Integrations (Production)`, or `Integrations (Direct)`.
 
-**Trace:** Integration Status - Backend Connectivity
+<!-- CHANGED: Amended FR-057 for FR-123 palette — health indicators now use the differentiated alarm colors: DOWN is Jet Black (service_down), HIGH LOAD is Copper Orange (threshold_breach), TIMEOUT is Slate Grey, instead of generic red/yellow -->
+
+**Trace:** Integration Status - Backend Connectivity; FR-123 (Differentiated Alarm Color Palette)
 
 ```gherkin
 Feature: Backend Connectivity Status
@@ -1857,7 +1862,7 @@ Feature: Backend Connectivity Status
   Scenario: Webtool backend unreachable
     Given the webtool backend is not reachable
     When the user navigates to the Integration Status view
-    Then the "Webtool Backend" section MUST show status "DOWN" with a red indicator
+    Then the "Webtool Backend" section MUST show status "DOWN" with a Jet Black #1A1A1A indicator (service_down per FR-123) with white text
     And the Core Services, Attestation Backends, and Notification Channels sections MUST be disabled
 
   Scenario: Display core service connectivity
@@ -1865,7 +1870,7 @@ Feature: Backend Connectivity Status
     And a second Verifier at 10.0.0.3:8881 is under HIGH LOAD at 72%
     When the user navigates to the Integration Status view
     Then the Verifier (10.0.0.1:8881) MUST show status "UP" with uptime "45d"
-    And the Verifier-02 (10.0.0.3:8881) MUST show status "HIGH LOAD" with a yellow indicator
+    And the Verifier-02 (10.0.0.3:8881) MUST show status "HIGH LOAD" with a Copper Orange #A85A00 indicator (threshold_breach per FR-123)
 
   Scenario: Core service health check bypasses circuit breaker
     Given the Verifier circuit breaker is in OPEN state
@@ -2815,9 +2820,11 @@ Feature: Fleet Overview KPI Card Drill-Down Navigation
 
 <!-- CHANGED: Amended FR-085 — the pre-applied filter from a pie chart segment deep link now resets the alert list to page 1 with the selected page size preserved, per FR-117 -->
 
-**Description:** The Alert Center page MUST display three donut pie charts below the alert table, showing the distribution of alerts by severity, by type, and by state. Each chart MUST use color-coded segments matching the alert taxonomy. Clicking a chart segment MUST navigate the user to the Alert Center with the corresponding filter pre-applied (e.g., clicking the "critical" segment applies `?severity=critical`); the pre-applied filter MUST reset the alert list to page 1 while preserving the selected entries-per-page size (FR-117). The charts MUST update reactively when the alert data changes.
+<!-- CHANGED: Amended FR-085 for FR-123 palette — all chart segments MUST source colors from the FR-123 differentiated alarm palette; the By Type chart uses per-type hues (e.g., service_down black, pcr_change burnt orange, policy_violation saddle brown), and the By Severity chart uses the severity-modulated variants of the palette so critical is no longer an undifferentiated generic red -->
 
-**Trace:** Revocation - Alert Workflow; FR-047 (Alert Lifecycle Workflow); FR-117 (Paginated Alert Center List)
+**Description:** The Alert Center page MUST display three donut pie charts below the alert table, showing the distribution of alerts by severity, by type, and by state. Each chart MUST use color-coded segments sourcing their colors exclusively from the FR-123 differentiated alarm palette: the "By Type" chart MUST use the per-type hues defined in FR-123 (e.g., `attestation_failure` Crimson #C9190B, `service_down` Jet Black #1A1A1A, `pcr_change` Burnt Orange #C46100, `policy_violation` Saddle Brown #8B4513, etc.), and the "By Severity" chart MUST use the severity-modulated palette variants (critical solid #C9190B, warning solid #C46100, info Slate Grey #3C3F42 in light theme, with dark-theme counterparts per FR-123). No chart segment MAY use an ad-hoc hex outside FR-123. Clicking a chart segment MUST navigate the user to the Alert Center with the corresponding filter pre-applied (e.g., clicking the "critical" segment applies `?severity=critical`); the pre-applied filter MUST reset the alert list to page 1 while preserving the selected entries-per-page size (FR-117). The charts MUST update reactively when the alert data changes.
+
+**Trace:** Revocation - Alert Workflow; FR-047 (Alert Lifecycle Workflow); FR-117 (Paginated Alert Center List); FR-123 (Differentiated Alarm Color Palette)
 
 ```gherkin
 Feature: Alert Center Distribution Pie Charts
@@ -2827,12 +2834,15 @@ Feature: Alert Center Distribution Pie Charts
     And there are alerts of mixed severity, type, and state
     Then the System MUST display three pie charts labeled "By Severity", "By Type", and "By State"
     And each chart MUST render one segment per distinct value in its dimension
+    And every segment color MUST be sourced from the FR-123 palette (no ad-hoc hex values)
 
   Scenario: Severity pie chart shows correct distribution
     Given there are 2 critical, 2 warning, and 2 info alerts
     When the user views the "By Severity" pie chart
     Then the chart MUST show three segments with counts 2, 2, and 2
-    And the critical segment MUST be colored red (#ea4335)
+    And the critical segment MUST be colored Crimson #C9190B (light theme) / Light Coral #F26B6B (dark theme) per FR-123
+    And the warning segment MUST be colored Burnt Orange #C46100 / Light Orange #F4A55A per FR-123
+    And the info segment MUST be colored Slate Grey #3C3F42 / Medium Grey #A8AAAC per FR-123
 
   Scenario: Click pie chart segment applies filter
     Given the user is viewing the Alert Center page
@@ -4525,6 +4535,87 @@ Feature: Paginated Correlated Incident List API
     Then the response MUST contain at most 5 items
 ```
 
+### FR-123: Differentiated Alarm Color Palette per Alert Type
+
+<!-- CHANGED: Added FR-123 for differentiated alarm color palette — alert types now use distinct hues across red, orange, brown, and black/grey tones instead of uniform red -->
+
+**Description:** The System MUST assign a visually distinct hue to each alert type so that all alarm categories are instantly distinguishable without relying on red alone (NFR-014). The palette MUST span red, orange, brown, and black/grey tones and MUST be applied consistently across all alarm renderings: Alert Center table badges, KPI cards, pie-chart segments (FR-085), topology nodes (FR-057, FR-086), agent state indicators (FR-069), and toast notifications (FR-100). The System MUST reserve saturated red exclusively for `attestation_failure` (integrity breach) and MUST use orange tones for measurement/time anomalies, brown tones for policy/configuration drift, and black/grey tones for infrastructure/service absence. Each entry defines a light-theme fill (dark text on light fill where needed, otherwise white text on dark fill) and a dark-theme fill (inverted for contrast), both meeting WCAG 2.1 AA contrast (≥ 4.5:1 for text, ≥ 3:1 for graphics). Color MUST NOT be the sole cue: every badge, chart segment, and node MUST also carry a non-color cue — an icon and/or text label — per NFR-014.
+
+The normative palette is:
+
+| Alert Type | Identifier | Light Theme | Dark Theme | Rationale |
+|------------|------------|-------------|------------|-----------|
+| Attestation Failure | `attestation_failure` | Crimson #C9190B (white text) | Light Coral #F26B6B (dark text) | Integrity breach — highest urgency; retains saturated red |
+| Certificate Expiry | `cert_expiry` | Dark Amber Brown #7A5A00 (white text) | Light Amber #E8C24A (dark text) | Expiry requires planned renewal — warm brown distinct from red |
+| Policy Violation | `policy_violation` | Saddle Brown #8B4513 (white text) | Tan #D8A67D (dark text) | Policy drift — earthy brown signals configuration divergence |
+| PCR Change | `pcr_change` | Burnt Orange #C46100 (white text) | Light Orange #F4A55A (dark text) | PCR measurement change — vivid orange for measurement anomaly |
+| Service Down | `service_down` | Jet Black #1A1A1A (white text) | Cool Grey #C1C4C8 (dark text) | Infrastructure absence — black indicates offline/unreachable |
+| Rate Limit | `rate_limit` | Coffee Brown #6B3A2A (white text) | Muted Cocoa #C69C85 (dark text) | Operational throttling — deep brown for backpressure |
+| Clock Skew | `clock_skew` | Taupe Brown #8A6B4A (white text) | Pale Taupe #D6C4A8 (dark text) | Time drift — muted brown signals desynchronization |
+| Agent Unresponsive | `agent_unresponsive` | Slate Grey #3C3F42 (white text) | Medium Grey #A8AAAC (dark text) | Silent agent — charcoal grey/black tone for absence without red |
+| Threshold Breach | `threshold_breach` | Copper Orange #A85A00 (white text) | Light Copper #E8A75A (dark text) | Fleet quota breach — copper orange distinct from PCR orange |
+
+Severity modulation within each type MUST follow: `critical` = solid fill at full saturation (table above); `warning` = 85% fill saturation with a 2px solid border of the base hue; `info` = outlined ghost (transparent fill, 2px border, colored text/icon). The frontend MUST implement tokens as CSS variables (e.g., `--alert-attestation-failure: #C9190B`) and the Cockpit plugin MUST reuse the same tokens via PatternFly 6 CSS variables (NFR-026). All pie-chart segments (FR-085), badges (StatusBadge), and topology icons MUST source their color from this table — no ad-hoc hex values.
+
+**Trace:** Dashboard - Alert Visual Encoding; FR-047 (Alert Lifecycle); FR-085 (Alert Center Distribution Pie Charts); FR-057, FR-086 (Integration Health Indicators); NFR-014 (WCAG 2.1 AA); NFR-026 (PatternFly Visual Consistency)
+
+```gherkin
+Feature: Differentiated Alarm Color Palette
+
+  Scenario: Each alert type renders with its distinct hue
+    Given alerts exist for each type: attestation_failure, cert_expiry, policy_violation, pcr_change, service_down, rate_limit, clock_skew, agent_unresponsive, threshold_breach
+    When the user views the Alert Center table
+    Then each alert badge MUST display the fill color defined for its type in this requirement
+    And no two types MUST share the same fill color
+    And saturated red (#C9190B in light theme) MUST appear only for attestation_failure
+
+  Scenario: Black and grey tones used for infrastructure absence
+    Given a service_down alert and an agent_unresponsive alert are active
+    When the user views the Alert Center
+    Then the service_down badge MUST render Jet Black #1A1A1A with white text (light theme) or Cool Grey #C1C4C8 with dark text (dark theme)
+    And the agent_unresponsive badge MUST render Slate Grey #3C3F42 (light) / Medium Grey #A8AAAC (dark)
+    And neither MUST be red
+
+  Scenario: Brown and orange tones used for drift and measurement anomalies
+    Given alerts exist for policy_violation, pcr_change, and threshold_breach
+    When the user views the Alert Center pie chart "By Type"
+    Then policy_violation MUST render Saddle Brown #8B4513 / Tan #D8A67D
+    And pcr_change MUST render Burnt Orange #C46100 / Light Orange #F4A55A
+    And threshold_breach MUST render Copper Orange #A85A00 / Light Copper #E8A75A
+    And no segment MUST be red except attestation_failure
+
+  Scenario: Severity modulation preserves type hue
+    Given an attestation_failure alert with severity critical and another with severity info
+    When both are displayed
+    Then both MUST use the attestation_failure base hue (#C9190B light / #F26B6B dark)
+    And the critical alert MUST show solid fill
+    And the info alert MUST show outlined ghost (transparent fill, colored border/text)
+
+  Scenario: Pie chart By Type uses palette without ad-hoc colors
+    Given the user is viewing the Alert Center "By Type" pie chart
+    When the chart renders
+    Then each type segment MUST use its palette color from this requirement
+    And no segment MUST use an arbitrary hex outside the table
+
+  Scenario: Color is not the sole cue per NFR-014
+    Given the user is viewing any alarm badge or chart segment
+    Then each alarm MUST display both its color and a text label plus an icon distinct per type
+    And a colorblind simulation MUST still allow the user to distinguish service_down (black) from attestation_failure (red) by icon/label
+
+  Scenario: Dark/light theme variants meet contrast
+    Given the user switches from light to dark theme (FR-008)
+    When the Alert Center re-renders
+    Then each alert badge MUST switch to its dark-theme variant from the table
+    And text contrast MUST remain >= 4.5:1 per NFR-014
+
+  Scenario: Topology and KPI cards reuse the same tokens
+    Given the Integrations Topology view shows a DOWN Verifier node and a HIGH LOAD node
+    When the user views the topology
+    Then the DOWN node MUST render with the service_down palette token (#1A1A1A / #C1C4C8) — not generic red
+    And the HIGH LOAD node MUST render with the threshold_breach / warning palette token
+    And the frontend MUST source colors from CSS variables defined from this table
+```
+
 ---
 
 ## 4. Non-Functional Requirements Detail
@@ -6039,6 +6130,10 @@ As defined in the source presentation, the implementation follows three phases:
 <!-- CHANGED: Added phase mapping for FR-121 and FR-122 (paginated correlated incident list) -->
 
 **Paginated Correlated Incident List:** FR-121 and FR-122 extend the Phase 2 "attestation analytics" scope (FR-026 through FR-028): the correlated incident list on the Attestations view moves from an unbounded list to a paginated list with an entries-per-page selector, and the incident list endpoint gains server-side `page`/`page_size` parameters, mirroring the Attestation Analytics pagination schemes for failures (FR-111, FR-112) and alerts (FR-117, FR-118). They introduce no new screens — pagination controls on the existing Attestation Analytics view/incident list and pagination parameters on the existing `GET /api/attestations/incidents` endpoint — and are motivated by Attestations page load time growing with the total incident count.
+
+<!-- CHANGED: Added phase mapping for FR-123 (differentiated alarm color palette) -->
+
+**Differentiated Alarm Color Palette:** FR-123 extends the Phase 2 "alert notifications" and "attestation analytics" scope: alert types move from uniform red to distinct hues spanning red (attestation_failure only), orange (pcr_change, threshold_breach), brown (policy_violation, cert_expiry, rate_limit, clock_skew), and black/grey (service_down, agent_unresponsive) with light/dark theme tokens, WCAG 2.1 AA contrast, and severity modulation (solid/warning-ghost). It introduces no new screens or endpoints — only CSS variable tokens in `index.css` and `StatusBadge.tsx`, plus pie-chart/topology/KPI color sourcing from the palette — and is motivated by operator inability to distinguish Service Down from Attestation Failure when all alarms are red.
 
 **Trace:** Implementation Roadmap
 
