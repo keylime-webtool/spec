@@ -1844,11 +1844,9 @@ Feature: Mixed Mode Unified Views
 
 ### FR-057: Backend Connectivity Status Dashboard
 
-**Description:** The System MUST display a real-time connectivity status dashboard for all backend services. Monitored services MUST include: Webtool Backend (the dashboard's own backend) with UP/DOWN status via settings endpoint probe (FR-077); Core Services (Verifier, Registrar) with their configured endpoint URLs, UP/DOWN/HIGH LOAD status, and uptime; Database Backends (Verifier DB, Registrar DB) with average query time and migration revision; Durable Attestation Backends (Rekor, Redis, RFC 3161 TSA) with latency and connection state; and Notification Channels (ZeroMQ, Webhook, Agent notifications) with delivery status. Each service MUST display a health indicator sourcing its color from the FR-123 differentiated alarm palette: UP = green (#3E8635), DOWN = Jet Black #1A1A1A (service_down token) with white text, HIGH LOAD = Copper Orange #A85A00 (threshold_breach), and TIMEOUT = Slate Grey #3C3F42 (agent_unresponsive) — no generic red/yellow alone — ensuring infrastructure states are distinguishable from attestation failures per FR-123. Core Services health checks MUST use lightweight HTTP probes that bypass the circuit breaker to reflect real connectivity status even when the circuit breaker is open. The connectivity status endpoint MUST report the real configured service URLs instead of placeholder values. The Integrations page header MUST display the active environment mode (FR-074/FR-102) as `Integrations (Mock)`, `Integrations (Production)`, or `Integrations (Direct)`.
+**Description:** The System MUST display a real-time connectivity status dashboard for all backend services. Monitored services MUST include: Webtool Backend (the dashboard's own backend) with UP/DOWN status via settings endpoint probe (FR-077); Core Services (Verifier, Registrar) with their configured endpoint URLs, UP/DOWN/HIGH LOAD status, and uptime; Database Backends (Verifier DB, Registrar DB) with average query time and migration revision; Durable Attestation Backends (Rekor, Redis, RFC 3161 TSA) with latency and connection state; and Notification Channels (ZeroMQ, Webhook, Agent notifications) with delivery status. Each service MUST display a health indicator (green/yellow/red). Core Services health checks MUST use lightweight HTTP probes that bypass the circuit breaker to reflect real connectivity status even when the circuit breaker is open. The connectivity status endpoint MUST report the real configured service URLs instead of placeholder values. The Integrations page header MUST display the active environment mode (FR-074/FR-102) as `Integrations (Mock)`, `Integrations (Production)`, or `Integrations (Direct)`.
 
-<!-- CHANGED: Amended FR-057 for FR-123 palette — health indicators now use the differentiated alarm colors: DOWN is Jet Black (service_down), HIGH LOAD is Copper Orange (threshold_breach), TIMEOUT is Slate Grey, instead of generic red/yellow -->
-
-**Trace:** Integration Status - Backend Connectivity; FR-123 (Differentiated Alarm Color Palette)
+**Trace:** Integration Status - Backend Connectivity
 
 ```gherkin
 Feature: Backend Connectivity Status
@@ -1862,7 +1860,7 @@ Feature: Backend Connectivity Status
   Scenario: Webtool backend unreachable
     Given the webtool backend is not reachable
     When the user navigates to the Integration Status view
-    Then the "Webtool Backend" section MUST show status "DOWN" with a Jet Black #1A1A1A indicator (service_down per FR-123) with white text
+    Then the "Webtool Backend" section MUST show status "DOWN" with a red indicator
     And the Core Services, Attestation Backends, and Notification Channels sections MUST be disabled
 
   Scenario: Display core service connectivity
@@ -1870,7 +1868,7 @@ Feature: Backend Connectivity Status
     And a second Verifier at 10.0.0.3:8881 is under HIGH LOAD at 72%
     When the user navigates to the Integration Status view
     Then the Verifier (10.0.0.1:8881) MUST show status "UP" with uptime "45d"
-    And the Verifier-02 (10.0.0.3:8881) MUST show status "HIGH LOAD" with a Copper Orange #A85A00 indicator (threshold_breach per FR-123)
+    And the Verifier-02 (10.0.0.3:8881) MUST show status "HIGH LOAD" with a yellow indicator
 
   Scenario: Core service health check bypasses circuit breaker
     Given the Verifier circuit breaker is in OPEN state
@@ -2820,11 +2818,9 @@ Feature: Fleet Overview KPI Card Drill-Down Navigation
 
 <!-- CHANGED: Amended FR-085 — the pre-applied filter from a pie chart segment deep link now resets the alert list to page 1 with the selected page size preserved, per FR-117 -->
 
-<!-- CHANGED: Amended FR-085 for FR-123 palette — all chart segments MUST source colors from the FR-123 differentiated alarm palette; the By Type chart uses per-type hues (e.g., service_down black, pcr_change burnt orange, policy_violation saddle brown), and the By Severity chart uses the severity-modulated variants of the palette so critical is no longer an undifferentiated generic red -->
+**Description:** The Alert Center page MUST display three donut pie charts below the alert table, showing the distribution of alerts by severity, by type, and by state. Each chart MUST use color-coded segments matching the alert taxonomy. Clicking a chart segment MUST navigate the user to the Alert Center with the corresponding filter pre-applied (e.g., clicking the "critical" segment applies `?severity=critical`); the pre-applied filter MUST reset the alert list to page 1 while preserving the selected entries-per-page size (FR-117). The charts MUST update reactively when the alert data changes.
 
-**Description:** The Alert Center page MUST display three donut pie charts below the alert table, showing the distribution of alerts by severity, by type, and by state. Each chart MUST use color-coded segments sourcing their colors exclusively from the FR-123 differentiated alarm palette: the "By Type" chart MUST use the per-type hues defined in FR-123 (e.g., `attestation_failure` Crimson #C9190B, `service_down` Jet Black #1A1A1A, `pcr_change` Burnt Orange #C46100, `policy_violation` Saddle Brown #8B4513, etc.), and the "By Severity" chart MUST use the severity-modulated palette variants (critical solid #C9190B, warning solid #C46100, info Slate Grey #3C3F42 in light theme, with dark-theme counterparts per FR-123). No chart segment MAY use an ad-hoc hex outside FR-123. Clicking a chart segment MUST navigate the user to the Alert Center with the corresponding filter pre-applied (e.g., clicking the "critical" segment applies `?severity=critical`); the pre-applied filter MUST reset the alert list to page 1 while preserving the selected entries-per-page size (FR-117). The charts MUST update reactively when the alert data changes.
-
-**Trace:** Revocation - Alert Workflow; FR-047 (Alert Lifecycle Workflow); FR-117 (Paginated Alert Center List); FR-123 (Differentiated Alarm Color Palette)
+**Trace:** Revocation - Alert Workflow; FR-047 (Alert Lifecycle Workflow); FR-117 (Paginated Alert Center List)
 
 ```gherkin
 Feature: Alert Center Distribution Pie Charts
@@ -2834,15 +2830,12 @@ Feature: Alert Center Distribution Pie Charts
     And there are alerts of mixed severity, type, and state
     Then the System MUST display three pie charts labeled "By Severity", "By Type", and "By State"
     And each chart MUST render one segment per distinct value in its dimension
-    And every segment color MUST be sourced from the FR-123 palette (no ad-hoc hex values)
 
   Scenario: Severity pie chart shows correct distribution
     Given there are 2 critical, 2 warning, and 2 info alerts
     When the user views the "By Severity" pie chart
     Then the chart MUST show three segments with counts 2, 2, and 2
-    And the critical segment MUST be colored Crimson #C9190B (light theme) / Light Coral #F26B6B (dark theme) per FR-123
-    And the warning segment MUST be colored Burnt Orange #C46100 / Light Orange #F4A55A per FR-123
-    And the info segment MUST be colored Slate Grey #3C3F42 / Medium Grey #A8AAAC per FR-123
+    And the critical segment MUST be colored red (#ea4335)
 
   Scenario: Click pie chart segment applies filter
     Given the user is viewing the Alert Center page
