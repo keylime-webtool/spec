@@ -1815,6 +1815,8 @@ entry_hash = SHA-256(id + timestamp + severity + actor + action +
 
 #### 3.8.1 Backend Configuration Hierarchy
 
+<!-- CHANGED: Homogenized backend configuration hierarchy to Rust Keylime agent parity — env vars (KEYLIME_WEBTOOL_*) highest > TOML file layer (/usr/etc + /etc hierarchy with conf.d glob) > defaults; KEYLIME_WEBTOOL_CONFIG override replaces file layer; Admin FE persists to canonical /etc/keylime-webtool/config.toml with atomic writes and masking; added TOML example and Startup logging -->
+
 ```rust
 AppConfig
 +-- server
@@ -1870,20 +1872,68 @@ AppConfig
     +-- email: Option<EmailConfig>
 ```
 
-**Configuration Persistence (FR-075):** At startup, configuration is loaded with priority: persisted TOML file > environment variables > compiled defaults. The TOML file path is resolved as: `KEYLIME_WEBTOOL_CONFIG` env var > `~/.config/keylime-webtool/settings.toml` > no persistence. File writes are atomic (temp file + rename) and run on `spawn_blocking` to avoid blocking the async runtime. Write failures log a warning but never fail the API request.
+**Configuration Hierarchy (FR-075) — Rust Agent Parity:** The backend MUST mirror the Rust Keylime agent's layered config (`keylime/src/config/base.rs::config_get_setting`, `file_config.rs::FileConfigBuilder`, `env.rs::EnvConfig`): compiled `AppConfig::default()` (lowest) ← file layer ← environment layer (highest). The file layer is built by `FileConfigBuilder` loading, in order, `/usr/etc/keylime-webtool/config.toml`, `/usr/etc/keylime-webtool/conf.d/*.toml` (lexicographic glob), `/etc/keylime-webtool/config.toml`, `/etc/keylime-webtool/conf.d/*.toml` (canonical), each `File::new(path, FileFormat::Toml).required(false)` — missing files silently skipped, later files override earlier (`Config::builder().add_source` order guarantees last wins). If `KEYLIME_WEBTOOL_CONFIG` (`GLOBAL_CONFIG_OVERRIDE_ENV_VAR` analogue) is set to a non-empty value, the file layer MUST be replaced entirely by `File::new(&env_cfg, FileFormat::Toml).required(true)` (mirroring `file_config.rs:77-96`); the four system paths MUST be ignored, a `warn!` MUST log "Configuration replaced by KEYLIME_WEBTOOL_CONFIG: <path>", and a missing file MUST cause startup failure with `MissingEnvConfigFile`. Otherwise the builder is `Config::builder().add_source(AppConfig::default()).add_source(file_layer).add_source(EnvConfig::new())` where `EnvConfig` is `Environment::with_prefix("KEYLIME_WEBTOOL").separator(".").prefix_separator("_")` (mirroring `env.rs:15-16`), so `KEYLIME_WEBTOOL_KEYLIME_VERIFIER_URL` maps to `keylime.verifier_url` and `KEYLIME_WEBTOOL_SERVER_PORT` to `server.port`. On startup the backend MUST log every resolved key with its effective value (secrets redacted) and source (`default` | `file:/path` | `environment`) at `info` level. Persistence: Admin writes via `PUT /api/settings/keylime`, `/certificates`, and `/environment` (FR-072, FR-073, FR-116) MUST serialize the updated `AppConfig` to the canonical file — `/etc/keylime-webtool/config.toml` when `KEYLIME_WEBTOOL_CONFIG` is unset, otherwise the file pointed to by `KEYLIME_WEBTOOL_CONFIG` — via atomic `write(temp) + rename` on `spawn_blocking`; the development fallback `~/.config/keylime-webtool/config.toml` MAY be used only when the canonical path is not writable, and the backend MUST log the chosen persistence path. Write failures MUST `warn!` but MUST NOT fail the API request (value stays effective in-memory until restart). The canonical file is the single source of truth for the file layer; snippet files in `conf.d/` are read-only operator-managed drop-ins and MUST NOT be written by the settings API.
 
-**Environment Settings Surface (FR-116):** The backend exposes an Admin-only inventory of every environment-variable-backed setting via `GET /api/settings/environment`. Each entry (`EnvironmentSettingView`) carries the variable name, description, effective value (set/unset indicator only for secret-class settings), the configuration source resolved at startup per the FR-075 precedence (`persisted` \| `environment` \| `default`), and the mutability class (`hot_apply` \| `restart_required` \| `read_only`). Editable settings are held in `AppState` as `Arc<RwLock<EnvironmentSettings>>` so `hot_apply` values (failure-list page-size cap) take effect on subsequent requests while `restart_required` values (observation and metrics intervals) persist to the TOML `[environment]` section and apply at the next startup. `PUT /api/settings/environment` validates the whole request (no partial application: intervals in 1..=3600, page-size cap in 1..=1000), swaps the resolved values, persists via the FR-075 mechanism, and appends a `config_change` audit entry (FR-042). Secrets (`JWT_SECRET`, `OIDC_CLIENT_SECRET`, `SIEM_SPLUNK_TOKEN`) and the bootstrap `KEYLIME_WEBTOOL_CONFIG` are always `read_only` and their values are never returned or logged. Views consuming Verifier/Registrar URLs MUST read them from the live `KeylimeClient` (3.3.1), never from the process environment at request time.
+**Environment Settings Surface (FR-116):** The backend exposes an Admin-only inventory of every FR-075-governed setting via `GET /api/settings/environment`. Each entry (`EnvironmentSettingView`) carries the TOML key, environment variable name, description, effective value (secret-class `set`/`unset` only), resolved source (`environment` when an env var masks any file/default value, otherwise `file:/path` of the winning file layer entry, otherwise `default`), the masked file value if masked, and mutability class (`hot_apply` | `restart_required` | `read_only`). A setting whose effective source is `environment` MUST be classified `read_only` regardless of its base class and the UI MUST render it read-only with an "overridden by environment" badge. Editable settings are held in `AppState` as `Arc<RwLock<EnvironmentSettings>>` so `hot_apply` (e.g., `attestation_failures_max_page_size`) takes effect on subsequent requests while `restart_required` (e.g., `observation_interval_secs`) persists to the canonical TOML file and applies at next startup. `PUT /api/settings/environment` validates atomically (intervals `1..=3600`, page-size cap `1..=1000`; no partial apply; rejects masked keys with `400`/`403` identifying them), swaps `EnvironmentSettings`, persists via the FR-075 atomic-write path, and appends a `config_change` audit entry (FR-042) with changed keys (secrets redacted). Secrets (`JWT_SECRET`, `OIDC_CLIENT_SECRET`, `SIEM_SPLUNK_TOKEN`) and `KEYLIME_WEBTOOL_CONFIG` are always `read_only` and never returned/logged. Views consuming Verifier/Registrar URLs MUST read from the live `KeylimeClient` / `AppState` effective config (3.3.1), never from `std::env` at request time.
+
+**TOML File Example (FR-075):** The canonical file mirrors `keylime-agent.conf` structure — `[section]` tables with lowercase keys; every env var maps by uppercasing and prefixing `KEYLIME_WEBTOOL_` (e.g., `KEYLIME_WEBTOOL_KEYLIME_VERIFIER_URL` overrides `keylime.verifier_url`). The backend's `settings_store` serializes `AppConfig` to this file; `conf.d/` drop-ins are operator-managed and never written by the settings API.
+
+```toml
+# /etc/keylime-webtool/config.toml — canonical production file (FR-075)
+# All keys can be overridden by KEYLIME_WEBTOOL_<SECTION>_<KEY> env vars (highest priority)
+
+[server]
+host = "0.0.0.0"
+port = 8080
+
+[keylime]
+verifier_url = "https://verifier.prod:8881"   # env: KEYLIME_WEBTOOL_KEYLIME_VERIFIER_URL
+registrar_url = "https://registrar.prod:8891"  # env: KEYLIME_WEBTOOL_KEYLIME_REGISTRAR_URL
+timeout_secs = 30
+observation_interval_secs = 30                # Admin-mutable via FE (restart_required)
+attestation_failures_max_page_size = 100      # Admin-mutable via FE (hot_apply)
+
+[keylime.mtls]
+cert = "/etc/keylime/certs/client-cert.crt"   # env: KEYLIME_WEBTOOL_KEYLIME_MTLS_CERT
+key = "/etc/keylime/certs/client-private.pem" # env: KEYLIME_WEBTOOL_KEYLIME_MTLS_KEY
+ca_cert = "/etc/keylime/certs/cacert.crt"     # env: KEYLIME_WEBTOOL_KEYLIME_MTLS_CA_CERT
+
+[database]
+url = "postgres://keylime:secret@db:5432/keylime"  # env: KEYLIME_WEBTOOL_DATABASE_URL
+
+[cache]
+backend = "redis"
+redis_url = "redis://cache:6379"              # env: KEYLIME_WEBTOOL_CACHE_REDIS_URL
+
+[auth]
+jwt_secret = "change-me"                      # env: KEYLIME_WEBTOOL_AUTH_JWT_SECRET (read_only, never logged)
+```
+
+Environment override examples (highest priority, per `env.rs`):
+
+```bash
+# Override file values without editing the file (e.g., container/K8s deployment)
+export KEYLIME_WEBTOOL_KEYLIME_VERIFIER_URL="https://verifier.override:8881"
+export KEYLIME_WEBTOOL_KEYLIME_REGISTRAR_URL="https://registrar.override:8891"
+export KEYLIME_WEBTOOL_SERVER_PORT=9090
+# Point to a custom config file (replaces /etc + /usr/etc hierarchy)
+export KEYLIME_WEBTOOL_CONFIG="/opt/custom/webtool.toml"
+```
 
 **Trace:** Implementation -- `keylime-webtool-backend/src/config.rs`, `keylime-webtool-backend/src/settings_store.rs`
 
-#### 3.8.2 Frontend Configuration
+#### 3.8.2 Frontend vs Backend Settings Taxonomy
+
+**Backend Configuration (FR-075, SDD 3.8.1):** All dashboard-backend settings (server host/port/TLS, Keylime URLs/mTLS/timeouts/observation interval/circuit breaker, DB/cache, auth/JWT/OIDC, audit, SIEM) are governed by the hierarchical TOML+env model (FR-075). They are deployed via `/etc/keylime-webtool/config.toml` + `conf.d/*.toml` + `KEYLIME_WEBTOOL_*` env vars, and are Admin-mutable through the FE Settings section (FR-072, FR-073, FR-116), which persists to the canonical file with environment override masking (FR-075).
+
+**Frontend Preferences (FR-078–FR-080, FR-008, FR-006):** Visualization preferences (theme FR-008, timezone FR-078, date format FR-079, time format FR-080, auto-refresh FR-006) are **frontend-local** and live in `visualizationStore` → `localStorage` only. They are not backend configuration, have no TOML/env representation, and require no Admin role. The Settings → Visualization section edits them directly; effective precedence is `localStorage` > `default` (no env/file layer). This separation prevents conflating user-specific display choices with fleet-wide backend topology.
 
 | Variable | Description | Default |
 |----------|-------------|---------|
-| `VITE_API_BASE_URL` | Backend API base URL | `""` (same origin) |
+| `VITE_API_BASE_URL` | Backend API base URL (build-time default; runtime Backend URL from FR-072 effective config via localStorage when not in Direct Mode) | `""` (same origin) |
 | `VITE_WS_URL` | WebSocket server URL | `ws://${window.location.host}/ws` |
 
-The Backend URL is also runtime-configurable via the Settings page (FR-072). The `Axios` client reads the configured backend URL from localStorage and uses the Vite dev server proxy to avoid CORS failures during development.
+The Backend URL is also runtime-configurable via the Settings page (FR-072) within the backend hierarchy; the `Axios` client reads the effective backend URL from localStorage (populated from the backend's effective config at login) and uses the Vite dev server proxy to avoid CORS failures during development.
 
 **Dev Server Proxy** (Vite):
 

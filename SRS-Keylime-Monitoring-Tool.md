@@ -121,7 +121,7 @@ Status records implementation, not verification: a requirement is *verified* onl
 | FR-072 | Runtime Keylime connection URL configuration | MUST | Settings - Keylime Connection | Implemented |
 | FR-073 | mTLS certificate configuration UI | MUST | Settings - Certificate Configuration | Implemented |
 | FR-074 | Mock/Production environment toggle | MUST | Settings - Environment Switching | Implemented |
-| FR-075 | TOML config file persistence for backend settings | MUST | Settings - Configuration Persistence | Implemented |
+| FR-075 | Hierarchical TOML configuration with env override (Rust agent parity) | MUST | Settings - Configuration Persistence | Implemented |
 | FR-076 | Sidebar visibility toggle (hamburger button) | MUST | Dashboard - Navigation Structure | Implemented |
 | FR-077 | Webtool backend health check with polling | MUST | Integration Status - Backend Connectivity | Implemented |
 | FR-078 | Timezone selection with auto-detect | SHOULD | Settings - Visualization | Implemented |
@@ -162,7 +162,7 @@ Status records implementation, not verification: a requirement is *verified* onl
 | FR-113 | "Show All" reset control clearing the Attestation Analytics result filter | MUST | Attestation Analytics - Overview Dashboard | Implemented |
 | FR-114 | Unified paginated Failures list on the Attestation Analytics view replacing the failure categorization and stored-records lists | MUST | Attestation Analytics - Failure Analysis | Implemented |
 | FR-115 | Unified alert generation and deduplication across polling, notifications, thresholds, and domain conditions | MUST | Revocation - Alert Workflow | Partial |
-| FR-116 | Admin-configurable backend environment settings surface | MUST | Settings - Configuration Persistence | Not implemented |
+| FR-116 | Admin-configurable backend hierarchical settings surface (env > file > default) | MUST | Settings - Configuration Persistence | Not implemented |
 | FR-117 | Paginated Alert Center list with entries-per-page selector | MUST | Revocation - Alert Workflow | Implemented |
 | FR-118 | Server-side pagination on the alert list API (page and page size parameters) | MUST | Revocation - Alert Workflow | Implemented |
 | FR-119 | Agent fleet source reconciliation (Verifier ∪ Registrar) with unmanaged-registration surfacing | MUST | Agent Fleet - List View | Not implemented |
@@ -2372,7 +2372,7 @@ Feature: AI Assistant with Keylime MCP
 
 ### FR-072: Runtime Keylime Connection URL Configuration
 
-**Description:** The System MUST allow runtime configuration of the Keylime Verifier URL, Registrar URL, and Webtool Backend URL via the Settings page. Changes MUST be persisted via the backend settings API (`GET/PUT /api/settings/keylime`) and applied without requiring a server restart. The backend MUST use a hot-swappable `KeylimeClient` wrapped in `Arc<RwLock<Arc<KeylimeClient>>>` so all handlers use the updated URLs immediately. After saving, the frontend MUST invalidate all integration queries so connectivity status reflects the new configuration, and MUST trigger a full page reload to refresh all cached data.
+**Description:** The System MUST allow runtime configuration of the Keylime Verifier URL, Registrar URL, and Webtool Backend URL via the Settings page, within the hierarchical configuration model defined in FR-075 (environment variables > TOML files > defaults; Admin edits persist to the canonical TOML file). The effective URLs displayed in the Settings UI MUST be the resolved effective values per FR-075, and each field MUST indicate its source (`file`, `environment`, or `default`) and, when the value is overridden by an environment variable, MUST be rendered as read-only with an "overridden by environment variable `KEYLIME_WEBTOOL_...`" indicator that explains why the field cannot be edited (the persisted file value would be masked until the variable is cleared). Changes via the settings API (`GET/PUT /api/settings/keylime`) MUST be persisted to the canonical TOML file per FR-075 and applied without requiring a server restart: the backend MUST use a hot-swappable `KeylimeClient` wrapped in `Arc<RwLock<Arc<KeylimeClient>>>` so all handlers use the updated effective URLs immediately (if no environment override masks the change). After saving, the frontend MUST invalidate all integration queries so connectivity status reflects the new effective configuration, and MUST trigger a full page reload to refresh all cached data. Only users with the Admin role (SR-003) MAY mutate these URLs; non-Admin users MUST see the fields as read-only. Every successful mutation MUST record a `config_change` audit entry (FR-042) attributing the change to the acting Admin.
 
 **Trace:** Settings - Keylime Connection
 
@@ -2412,7 +2412,7 @@ Feature: Runtime Keylime Connection Configuration
 
 ### FR-073: mTLS Certificate Configuration UI
 
-**Description:** The System MUST provide a certificate settings section on the Settings page for configuring mTLS client certificates used to communicate with Keylime APIs. Two input modes MUST be supported: "By directory" (a single directory path, with standard Keylime filenames `client-cert.crt`, `client-private.pem`, `cacert.crt` assumed) and "Manually" (individual paths for certificate, private key, and CA certificate files). The mode MUST be auto-detected from saved settings. The Apply button MUST be disabled when no changes exist and MUST display backend error messages on failure. Certificate configuration MUST be persisted via the backend settings API (`GET/PUT /api/settings/certificates`) and applied at runtime by reconstructing the mTLS reqwest client.
+**Description:** The System MUST provide a certificate settings section on the Settings page for configuring mTLS client certificates used to communicate with Keylime APIs, within the hierarchical configuration model defined in FR-075 (environment variables > TOML files > defaults; Admin edits persist to the canonical TOML file). Two input modes MUST be supported: "By directory" (a single directory path, with standard Keylime filenames `client-cert.crt`, `client-private.pem`, `cacert.crt` assumed) and "Manually" (individual paths for certificate, private key, and CA certificate files). The mode MUST be auto-detected from the effective settings. The effective certificate paths displayed in the UI MUST reflect the resolved hierarchy (FR-075), and when overridden by environment variables (`KEYLIME_WEBTOOL_KEYLIME_MTLS_CERT`, `KEYLIME_WEBTOOL_KEYLIME_MTLS_KEY`, `KEYLIME_WEBTOOL_KEYLIME_MTLS_CA_CERT` or directory equivalents), the corresponding fields MUST be rendered as read-only with an environment-override indicator. The Apply button MUST be disabled when no changes exist and MUST display backend error messages on failure. Certificate configuration MUST be persisted via the backend settings API (`GET/PUT /api/settings/certificates`) to the canonical TOML file per FR-075, and applied at runtime by reconstructing the mTLS reqwest client (masked by environment overrides until those are cleared). Only Admin (SR-003) MAY mutate mTLS configuration; non-Admin users MUST see the section as read-only. Every successful mutation MUST record a `config_change` audit entry (FR-042).
 
 **Trace:** Settings - Certificate Configuration
 
@@ -2451,7 +2451,7 @@ Feature: mTLS Certificate Configuration
 
 ### FR-074: Mock/Production Environment Toggle
 
-**Description:** The System MUST provide a segmented control on the Settings page that switches all three connection URLs (Backend, Verifier, Registrar) between mock and production default values. The toggle MUST auto-detect the active mode from saved URLs on page load. Selecting a mode MUST populate all URL fields with the corresponding defaults. The user MUST still click "Apply Changes" to persist the switch.
+**Description:** The System MUST provide a segmented control on the Settings page that switches all three connection URLs (Backend, Verifier, Registrar) between mock and production default values, within the hierarchical configuration model defined in FR-075. The toggle MUST auto-detect the active mode from the effective URLs (resolved per FR-075, respecting environment overrides) on page load; when any of the three URLs is overridden by an environment variable, the toggle MUST be rendered as read-only with an environment-override indicator explaining that preset switches are masked until the variable is cleared. Selecting a mode MUST populate all URL fields with the corresponding defaults (subject to masking: fields masked by environment variables MUST remain read-only and MUST NOT be populated). The user MUST still click "Apply Changes" to persist the switch to the canonical TOML file per FR-075.
 
 **Trace:** Settings - Environment Switching
 
@@ -2481,40 +2481,101 @@ Feature: Mock/Production Environment Toggle
 
 > **Direct Mode Note:** The segmented control gains a third segment — "Direct" — offering **Mock | Production | Direct** (FR-102). Unlike Mock/Production, Direct is production-only and is not a URL-preset switch: it changes the operating topology (browser-only, no backend). While Direct is selected, the Backend URL field MUST NOT be rendered and configuration persists browser-side (FR-103). See FR-102 through FR-108, NFR-030, and SR-032.
 
-### FR-075: TOML Config File Persistence for Backend Settings
+### FR-075: Hierarchical TOML Configuration with Environment Override (Rust Agent Parity)
 
-**Description:** The System MUST persist backend configuration changes (Verifier/Registrar URLs, mTLS certificate paths, and the FR-116 environment settings) to a TOML file on disk so they survive backend restarts. At startup, the configuration MUST be loaded with priority: persisted TOML file > environment variables > compiled defaults. File writes MUST be atomic (write to temporary file, then rename) and MUST run on a blocking thread to avoid stalling the async runtime. Write failures MUST log a warning but MUST NOT fail the API request. The config path MUST be resolved as: `KEYLIME_WEBTOOL_CONFIG` environment variable > `~/.config/keylime-webtool/settings.toml` > no persistence (in-memory only).
+**Description:** The System MUST load backend configuration from a layered hierarchy that mirrors the Rust Keylime agent (`keylime/src/config/base.rs`, `file_config.rs`, `env.rs`): compiled defaults (lowest) < TOML file layer (middle) < environment variables (highest). The effective value of every setting is the highest-priority source that provides it. The file layer consists of the following files applied in order, where later files override earlier ones and directory snippets are applied lexicographically (`*` glob): `/usr/etc/keylime-webtool/config.toml` (system fallback), `/usr/etc/keylime-webtool/conf.d/*.toml`, `/etc/keylime-webtool/config.toml`, `/etc/keylime-webtool/conf.d/*.toml` (canonical production layer). All file sources are optional (`required=false`); missing files are silently skipped. If the environment variable `KEYLIME_WEBTOOL_CONFIG` is set to a non-empty value, the entire file layer MUST be replaced by that single file (`required=true`, TOML format); the four system paths MUST be ignored. If the pointed-to file does not exist, the backend MUST fail to start with a clear error identifying `KEYLIME_WEBTOOL_CONFIG`. Environment variables use the prefix `KEYLIME_WEBTOOL_` followed by the TOML key in uppercase with `.`/`_` mapped to `_` and prefix separator `_` (e.g., `keylime.verifier_url` → `KEYLIME_WEBTOOL_KEYLIME_VERIFIER_URL`, `server.port` → `KEYLIME_WEBTOOL_SERVER_PORT`, `keylime.mtls.ca_cert` → `KEYLIME_WEBTOOL_KEYLIME_MTLS_CA_CERT`; see SDD 3.8.1). The `config` crate builder MUST be constructed as `Config::builder().add_source(defaults).add_source(file_layer).add_source(env_layer)` so that environment variables win (SDD 3.8.1). The System MUST persist backend configuration changes made via the Admin Settings UI (FR-072, FR-073, FR-116) — Verifier/Registrar URLs, mTLS certificate paths, and FR-116 environment settings — to the canonical TOML file on disk so they survive restarts: `/etc/keylime-webtool/config.toml` when `KEYLIME_WEBTOOL_CONFIG` is unset, otherwise the file pointed to by `KEYLIME_WEBTOOL_CONFIG`. For development/testing where the canonical path is not writable by the service user, the backend MAY fall back to `~/.config/keylime-webtool/config.toml` as a writable development override, but MUST log the effective persistence path at startup and MUST document the fallback as development-only. File writes MUST be atomic (write to temporary file, then `rename`) and MUST run on a blocking thread (`spawn_blocking`) to avoid stalling the async runtime. Write failures MUST log a warning but MUST NOT fail the API request (the new value remains effective in-memory until restart, but may be lost on restart). On startup the backend MUST log each resolved setting's effective value (with secrets redacted to `set`/`unset` only) and its source (`default` \| `file:/path` \| `environment`) at `info` level for audit/debug. The TOML file format MUST be `[section]`-based with TOML keys matching `AppConfig` (SDD 3.8.1), e.g. `[keylime] verifier_url = "https://verifier.prod:8881"`.
 
 **Trace:** Settings - Configuration Persistence
 
 ```gherkin
-Feature: TOML Configuration Persistence
+Feature: Hierarchical TOML Configuration with Environment Override
 
-  Scenario: Settings survive backend restart
-    Given the user has configured Verifier URL to "https://verifier.prod:8881"
-    And the setting is persisted to the TOML file
-    When the backend is restarted
-    Then the Verifier URL MUST be loaded from the TOML file
+  Scenario: Settings survive backend restart via canonical file
+    Given the user has configured Verifier URL to "https://verifier.prod:8881" via the Admin Settings UI
+    And the setting is persisted to /etc/keylime-webtool/config.toml
+    When the backend is restarted with no overriding environment variable
+    Then the Verifier URL MUST be loaded from /etc/keylime-webtool/config.toml
     And the System MUST use "https://verifier.prod:8881" without manual reconfiguration
 
-  Scenario: Configuration priority order
-    Given the TOML file sets Verifier URL to "https://file.example:8881"
-    And the environment variable KEYLIME_VERIFIER_URL is set to "https://env.example:8881"
+  Scenario: Environment variable overrides file (highest priority)
+    Given /etc/keylime-webtool/config.toml sets verifier_url to "https://file.example:8881"
+    And the environment variable KEYLIME_WEBTOOL_KEYLIME_VERIFIER_URL is set to "https://env.example:8881"
     When the backend starts
-    Then the Verifier URL MUST be "https://file.example:8881" (TOML file takes precedence)
+    Then the effective Verifier URL MUST be "https://env.example:8881" (environment takes precedence)
+    And the settings inventory (FR-116) MUST report source "environment" for that key
 
-  Scenario: Atomic file write
-    Given the user saves a new configuration
-    When the backend writes the TOML file
-    Then the write MUST use a temporary file and rename strategy
+  Scenario: File layer overrides defaults
+    Given no environment variable is set for verifier_url
+    And /etc/keylime-webtool/config.toml sets verifier_url to "https://file.example:8881"
+    When the backend starts
+    Then the effective Verifier URL MUST be "https://file.example:8881"
+    And the inventory MUST report source "file:/etc/keylime-webtool/config.toml"
+
+  Scenario: Defaults used when no file or environment provides a value
+    Given no file sets verifier_url and no environment variable is set
+    When the backend starts
+    Then the Verifier URL MUST be the compiled default (e.g., "http://localhost:3000")
+    And the inventory MUST report source "default"
+
+  Scenario: Directory snippets applied lexicographically with later overriding earlier
+    Given /etc/keylime-webtool/config.toml sets server.port = 8080
+    And /etc/keylime-webtool/conf.d/10-custom.toml sets server.port = 9090
+    And /etc/keylime-webtool/conf.d/20-override.toml sets server.port = 8082
+    And no environment override exists
+    When the backend starts
+    Then the effective server.port MUST be 8082 (last snippet wins)
+
+  Scenario: System fallback layer /usr/etc overridden by /etc
+    Given /usr/etc/keylime-webtool/config.toml sets verifier_url to "https://usr.example:8881"
+    And /etc/keylime-webtool/config.toml sets verifier_url to "https://etc.example:8881"
+    And no environment override exists
+    When the backend starts
+    Then the effective Verifier URL MUST be "https://etc.example:8881" (/etc overrides /usr/etc)
+
+  Scenario: KEYLIME_WEBTOOL_CONFIG replaces system file hierarchy
+    Given the environment variable KEYLIME_WEBTOOL_CONFIG is set to "/opt/custom/webtool.toml"
+    And /opt/custom/webtool.toml sets verifier_url to "https://custom.example:8881"
+    And /etc/keylime-webtool/config.toml sets verifier_url to "https://etc.example:8881"
+    When the backend starts
+    Then the effective Verifier URL MUST be "https://custom.example:8881" (custom file replaces system layer)
+    And /etc/keylime-webtool/config.toml MUST be ignored
+
+  Scenario: KEYLIME_WEBTOOL_CONFIG missing file causes startup failure
+    Given the environment variable KEYLIME_WEBTOOL_CONFIG is set to "/nonexistent/webtool.toml"
+    When the backend attempts to start
+    Then startup MUST fail
+    And the error MUST identify KEYLIME_WEBTOOL_CONFIG and the missing path
+
+  Scenario: Admin edit persists to canonical file
+    Given the backend is running with no environment override for verifier_url
+    And the user has the Admin role
+    When the user updates Verifier URL to "https://new.example:8881" via PUT /api/settings/keylime and the backend persists the change
+    Then /etc/keylime-webtool/config.toml (or the KEYLIME_WEBTOOL_CONFIG file when set) MUST contain the new verifier_url
+    And the write MUST use a temporary file and atomic rename
     And a crash during write MUST NOT corrupt the existing configuration file
 
+  Scenario: Admin edit with environment override remains in-memory but does not mask environment
+    Given the environment variable KEYLIME_WEBTOOL_KEYLIME_VERIFIER_URL is set to "https://env.example:8881"
+    And the Admin updates Verifier URL to "https://file.example:8881" via the settings UI
+    When the request completes
+    Then the API MUST return success and the in-memory effective value MUST remain "https://env.example:8881" (environment still wins)
+    And the file MUST be updated to "https://file.example:8881" so the value takes effect if the environment variable is later cleared and the backend is restarted
+    And the settings inventory MUST report the key as overridden by environment
+
   Scenario: Write failure does not fail API request
-    Given the TOML file path is not writable (e.g., read-only filesystem)
-    When the user saves configuration via the settings API
+    Given the canonical TOML file path is not writable (e.g., read-only filesystem or permissions)
+    When the Admin saves configuration via the settings API
     Then the API request MUST return success (settings applied in-memory)
-    And a warning MUST be logged indicating persistence failure
+    And a warning MUST be logged indicating persistence failure and the attempted path
+
+  Scenario: Startup logs effective values with source and redacts secrets
+    Given the backend starts with a mix of default, file, and environment sources
+    When startup completes
+    Then the log MUST contain one line per setting with its effective value and source
+    And secret-class settings (JWT_SECRET, OIDC_CLIENT_SECRET, SIEM_SPLUNK_TOKEN) MUST appear only as "set" or "unset", never the value
 ```
+
+<!-- CHANGED: Homogenized Settings configuration to Rust Keylime agent parity — env vars highest priority > TOML files in /etc+ /usr/etc hierarchy (with KEYLIME_WEBTOOL_CONFIG override) > defaults; Admin FE persists to canonical /etc/keylime-webtool/config.toml with atomic writes and masks env-overridden fields as read-only; frontend Visualization preferences remain localStorage-only and are explicitly separated -->
 
 ### FR-076: Sidebar Visibility Toggle (Hamburger Button)
 
@@ -2570,7 +2631,7 @@ Feature: Webtool Backend Health Check
 
 ### FR-078: Timezone Selection with Auto-Detect
 
-**Description:** The System SHOULD provide a timezone setting in the Visualization Settings section. The user MUST be able to either auto-detect the browser timezone or manually select a timezone from a dropdown list of IANA timezone identifiers (e.g. `Europe/Madrid`, `America/New_York`, `UTC`). When auto-detect is active, the dropdown MUST be disabled. The selected timezone MUST be persisted in localStorage via the visualization store and applied to all timestamp rendering across the dashboard.
+**Description:** The System SHOULD provide a timezone setting in the Visualization Settings section. The user MUST be able to either auto-detect the browser timezone or manually select a timezone from a dropdown list of IANA timezone identifiers (e.g. `Europe/Madrid`, `America/New_York`, `UTC`). When auto-detect is active, the dropdown MUST be disabled. The selected timezone MUST be persisted in localStorage via the visualization store and applied to all timestamp rendering across the dashboard. This is a **frontend-local preference** with precedence `localStorage` > `default`; it is NOT part of the backend hierarchical configuration (FR-075) and has no TOML/env representation, requiring no Admin role (see SDD 3.8.2 taxonomy).
 
 **Trace:** Settings - Visualization
 
@@ -2600,7 +2661,7 @@ Feature: Timezone Selection
 
 ### FR-079: Date Format Selection for Timestamp Rendering
 
-**Description:** The System MUST provide a date format setting in the Visualization Settings section, alongside the timezone setting (FR-078). The user MUST be able to select a date display format from the following options: `YYYY/MM/DD`, `DD/MM/YYYY`, `MM/DD/YYYY`, `YYYY-MM-DD`, `DD-MM-YYYY`, `MM-DD-YYYY`. The default SHOULD be `YYYY-MM-DD` (ISO 8601). The selected format MUST be persisted in localStorage via the visualization store. The selected format MUST be applied consistently to all timestamp and date rendering across the dashboard, including the agent list, agent detail timeline, audit log, alerts, and dashboard charts.
+**Description:** The System MUST provide a date format setting in the Visualization Settings section, alongside the timezone setting (FR-078). The user MUST be able to select a date display format from the following options: `YYYY/MM/DD`, `DD/MM/YYYY`, `MM/DD/YYYY`, `YYYY-MM-DD`, `DD-MM-YYYY`, `MM-DD-YYYY`. The default SHOULD be `YYYY-MM-DD` (ISO 8601). The selected format MUST be persisted in localStorage via the visualization store. The selected format MUST be applied consistently to all timestamp and date rendering across the dashboard, including the agent list, agent detail timeline, audit log, alerts, and dashboard charts. This is a **frontend-local preference** with precedence `localStorage` > `default`; it is NOT part of the backend hierarchical configuration (FR-075) (see SDD 3.8.2).
 
 **Trace:** Settings - Visualization
 
@@ -2634,7 +2695,7 @@ Feature: Date Format Selection
 
 ### FR-080: Time Format Selection for Timestamp Rendering
 
-**Description:** The System MUST provide a time format setting in the Visualization Settings section, alongside the timezone (FR-078) and date format (FR-079) settings. The user MUST be able to select between a 24-hour format (`HH:mm:ss`, e.g., `14:30:00`) and a 12-hour format (`hh:mm:ss A`, e.g., `02:30:00 PM`). The default MUST be `24h`. The selected format MUST be persisted in localStorage via the visualization store. The selected format MUST be applied consistently to all time-of-day rendering across the dashboard, including the agent list, agent detail timeline, audit log, alerts, attestation timestamps, and dashboard charts.
+**Description:** The System MUST provide a time format setting in the Visualization Settings section, alongside the timezone (FR-078) and date format (FR-079) settings. The user MUST be able to select between a 24-hour format (`HH:mm:ss`, e.g., `14:30:00`) and a 12-hour format (`hh:mm:ss A`, e.g., `02:30:00 PM`). The default MUST be `24h`. The selected format MUST be persisted in localStorage via the visualization store. The selected format MUST be applied consistently to all time-of-day rendering across the dashboard, including the agent list, agent detail timeline, audit log, alerts, attestation timestamps, and dashboard charts. This is a **frontend-local preference** with precedence `localStorage` > `default`; it is NOT part of the backend hierarchical configuration (FR-075) (see SDD 3.8.2).
 
 **Trace:** Settings - Visualization
 
@@ -4115,15 +4176,15 @@ Feature: Unified Alert Generation and Deduplication
 
 ### FR-116: Admin-Configurable Backend Environment Settings Surface
 
-**Description:** The System MUST expose the backend's environment-variable-backed configuration in the Settings view under a "Backend Environment" section, accessible only to the Admin role (SR-003); non-Admin users MUST see an access-required notice instead of the section content. The backend MUST provide `GET /api/settings/environment` returning an inventory of every environment-variable-backed setting, each entry including: the variable name, a human-readable description, the effective value (for secret-class settings, only a set/unset indicator — the value MUST NOT be returned or logged), the configuration source (`persisted` TOML file, `environment` variable, or compiled `default`, following the FR-075 precedence), and the mutability class:
+**Description:** The System MUST expose the backend's hierarchical configuration (FR-075) in the Settings view under a "Backend Environment" section, accessible only to the Admin role (SR-003); non-Admin users MUST see an access-required notice instead of the section content. The backend MUST provide `GET /api/settings/environment` returning an inventory of every backend setting governed by FR-075 (i.e., every TOML key / environment variable pair), each entry including: the TOML key, the environment variable name (`KEYLIME_WEBTOOL_...`), a human-readable description, the effective value (for secret-class settings, only a `set`/`unset` indicator — the value MUST NOT be returned or logged), the resolved configuration source (`environment` when an environment variable masks any file/default value; otherwise `file:/path` identifying which file layer provided the winning file value; otherwise `default`), the raw file value (for transparency when masked), and the mutability class:
 
 | Mutability class | Semantics |
 |---|---|
-| `hot_apply` | Applied immediately without a backend restart; reflected in subsequent API responses |
-| `restart_required` | Persisted to the TOML settings file (FR-075) and applied at the next backend restart; the UI MUST display a restart-required indicator |
-| `read_only` | Displayed for visibility only; not editable (bootstrap, secret, auth-lifecycle, and not-yet-runtime-mutable settings) |
+| `hot_apply` | Applied immediately without a backend restart; reflected in subsequent API responses (if not masked by environment) |
+| `restart_required` | Persisted to the canonical TOML file (FR-075) and applied at the next backend restart; the UI MUST display a restart-required indicator |
+| `read_only` | Displayed for visibility only; not editable via the settings API — includes bootstrap (`KEYLIME_WEBTOOL_CONFIG`), secret-class (`JWT_SECRET`, `OIDC_CLIENT_SECRET`, `SIEM_SPLUNK_TOKEN`), and any setting whose effective value is currently masked by an environment variable (environment wins per FR-075) |
 
-The backend MUST provide `PUT /api/settings/environment` (Admin only) accepting updates for settings classified `hot_apply` or `restart_required`. The initial editable set MUST be: `ATTESTATION_FAILURES_MAX_PAGE_SIZE` (`hot_apply`), `OBSERVATION_INTERVAL_SECS` (`restart_required`), and `METRICS_INTERVAL_SECS` (`restart_required`). Additional settings MAY join the editable set in future revisions without a new requirement, provided each is classified per the table above and its semantics match its class. Secret-class settings (`JWT_SECRET`, `OIDC_CLIENT_SECRET`, `SIEM_SPLUNK_TOKEN`) and bootstrap settings (`KEYLIME_WEBTOOL_CONFIG`) MUST be classified `read_only` and MUST NOT be writable through this API. Updates MUST be validated as a whole: any invalid value MUST reject the request with 400 and MUST NOT partially apply. Bounds: interval settings MUST be positive integers no greater than 3600; the failure-list page-size cap MUST be a positive integer no greater than 1000. Every successful update MUST persist via the FR-075 mechanism, record a `config_change` audit entry (FR-042) attributed to the acting Admin, and return the updated inventory. Every Settings view that consumes Keylime connection URLs (including the Performance view) MUST read them from the live runtime configuration, never from the process environment at request time.
+When a setting is masked by an environment variable, the UI MUST render it as read-only with an "overridden by environment variable `KEYLIME_WEBTOOL_...`" badge and MUST show both the masked file value (if any) and the effective environment value (or `set`/`unset` for secrets) so the operator understands why a saved file change has no immediate effect. The backend MUST provide `PUT /api/settings/environment` (Admin only) accepting updates for settings classified `hot_apply` or `restart_required` **when not masked**; a request that attempts to mutate a `read_only` key (including any currently environment-masked key) MUST be rejected with `403` or `400` and MUST identify the masked keys. The initial editable set MUST be: `ATTESTATION_FAILURES_MAX_PAGE_SIZE` / `KEYLIME_WEBTOOL_KEYLIME_ATTESTATION_FAILURES_MAX_PAGE_SIZE` (`hot_apply`), `OBSERVATION_INTERVAL_SECS` / `KEYLIME_WEBTOOL_KEYLIME_OBSERVATION_INTERVAL_SECS` (`restart_required`), and `METRICS_INTERVAL_SECS` / `KEYLIME_WEBTOOL_METRICS_INTERVAL_SECS` (`restart_required`). Additional settings MAY join the editable set in future revisions without a new requirement, provided each is classified per the table above and its semantics match its class. Secret-class settings and the bootstrap `KEYLIME_WEBTOOL_CONFIG` MUST always be `read_only` and MUST NOT be writable through this API. Updates MUST be validated as a whole: any invalid value MUST reject the request with `400` and MUST NOT partially apply. Bounds: interval settings MUST be positive integers no greater than `3600`; the failure-list page-size cap MUST be a positive integer no greater than `1000`. Every successful update MUST persist to the canonical TOML file via the FR-075 atomic-write mechanism, record a `config_change` audit entry (FR-042) attributing the change to the acting Admin (logging the changed keys but redacting secret values), and return the updated inventory reflecting the new file values and effective values (which may still be masked by environment). Every view that consumes Keylime connection URLs or any other FR-075-governed setting (including the Performance view and Integrations health probes) MUST read the effective value from the live resolved configuration (SDD 3.3.1 `KeylimeClient` / `AppConfig` / `EnvironmentSettings`), never from `std::env` at request time, so that the in-memory effective value (including hot_applied changes) is always served.
 
 **Trace:** Settings - Configuration Persistence; FR-075; SR-003; FR-042; FR-112
 
@@ -4170,7 +4231,31 @@ Feature: Admin-Configurable Backend Environment Settings
     When the user submits OBSERVATION_INTERVAL_SECS 0 together with METRICS_INTERVAL_SECS 45
     Then the System MUST reject the request with 400
     And neither value MUST be applied or persisted
+
+  Scenario: Environment-masked setting is shown as read-only
+    Given the environment variable KEYLIME_WEBTOOL_KEYLIME_OBSERVATION_INTERVAL_SECS is set to "30"
+    And /etc/keylime-webtool/config.toml sets keylime.observation_interval_secs to 60
+    When the Admin opens the Backend Environment section
+    Then the observation_interval_secs entry MUST show source "environment"
+    And the entry MUST be rendered as read-only with an "overridden by environment variable KEYLIME_WEBTOOL_KEYLIME_OBSERVATION_INTERVAL_SECS" indicator
+    And the masked file value "60" MUST be visible alongside the effective value "30"
+
+  Scenario: Mutation of environment-masked setting is rejected
+    Given the environment variable KEYLIME_WEBTOOL_KEYLIME_OBSERVATION_INTERVAL_SECS is set to "30"
+    When the Admin attempts to set observation_interval_secs to 60 via PUT /api/settings/environment
+    Then the System MUST reject the request with 400 or 403
+    And the error MUST identify that the key is masked by an environment variable
+    And the canonical TOML file MUST NOT be modified
+
+  Scenario: Persisted file value takes effect after environment variable is cleared and backend restarts
+    Given the Admin previously set observation_interval_secs to 60 via the settings API while KEYLIME_WEBTOOL_KEYLIME_OBSERVATION_INTERVAL_SECS was masking it
+    And the environment variable is now unset and the backend is restarted
+    When the backend starts
+    Then the effective observation_interval_secs MUST be 60 from /etc/keylime-webtool/config.toml
+    And the inventory MUST report source "file:/etc/keylime-webtool/config.toml"
 ```
+
+<!-- CHANGED: Homogenized FR-116 to new hierarchy — source now file:/path vs environment vs default per FR-075 precedence; env-masked entries forced read_only with badge and rejection on mutating masked keys; clarified PUT persistence to canonical file and audit redaction -->
 
 ### FR-117: Paginated Alert Center List
 
